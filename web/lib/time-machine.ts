@@ -46,11 +46,36 @@ function cellFor(invoice: ClockInvoice): Cell {
   return invoice.attempt_count > 1 ? "recovered" : "paid";
 }
 
+/** The month of the first invoice: where the first year starts. */
+function firstMonth(machine: TimeMachine): number {
+  const billedAt = machine.customers.flatMap((c) => c.invoices.map((i) => i.billed_at));
+  return monthIndex(billedAt.length ? Math.min(...billedAt) : machine.clock_time);
+}
+
+/**
+ * The first year is over once the clock is in the twelfth month on screen. Advancing again
+ * would bill year two, which the grid has no column for.
+ */
+export function isYearComplete(machine: TimeMachine): boolean {
+  return monthIndex(machine.clock_time) >= firstMonth(machine) + MONTHS - 1;
+}
+
+/** The date to show: the clock, but never past the last month of the first year on screen. */
+export function displayClockTime(machine: TimeMachine): number {
+  const lastMonth = firstMonth(machine) + MONTHS - 1;
+  const lastMonthStart = Date.UTC(Math.floor(lastMonth / 12), lastMonth % 12, 1) / 1000;
+  return Math.min(machine.clock_time, lastMonthStart);
+}
+
+/** True before the first advance: only the signup invoices exist. */
+export function isAtStart(machine: TimeMachine): boolean {
+  return monthIndex(machine.clock_time) <= firstMonth(machine);
+}
+
 /** The first twelve months of billing: one column per month, one row per customer. */
 export function buildGrid(machine: TimeMachine): Grid {
-  const billedAt = machine.customers.flatMap((c) => c.invoices.map((i) => i.billed_at));
-  const start = monthIndex(billedAt.length ? Math.min(...billedAt) : machine.clock_time);
-  
+  const start = firstMonth(machine);
+
   return {
     months: Array.from({ length: MONTHS }, (_, i) => ({ label: MONTH_NAMES[(start + i) % 12] })),
     rows: machine.customers.map((c) => ({
@@ -88,8 +113,9 @@ const shortDate = (unix: number) =>
 
 /** What happened on each invoice, newest first, in words a founder would use. */
 export function describeEvents(machine: TimeMachine): TimelineEvent[] {
+  const end = firstMonth(machine) + MONTHS;
   const events = machine.customers.flatMap((c) =>
-    c.invoices.map((inv, n) => {
+    c.invoices.map((inv, n) => ({ inv, n })).filter(({ inv }) => monthIndex(inv.billed_at) < end).map(({ inv, n }) => {
       const money = formatMoney(inv.amount, inv.currency);
       const base = { id: inv.invoice_id, date: shortDate(inv.billed_at), at: inv.billed_at };
       if (inv.status === "failed") {

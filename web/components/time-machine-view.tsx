@@ -6,6 +6,9 @@ import { Button } from "@/components/ui/button";
 import {
   buildGrid,
   describeEvents,
+  displayClockTime,
+  isAtStart,
+  isYearComplete,
   type Cell,
   type TimeMachine,
   type TimelineEvent,
@@ -33,13 +36,14 @@ const CELL_LABEL: Record<Cell, string> = {
   upcoming: "not yet",
 };
 
-const LEGEND: [Cell, string][] = [
-  ["paid", "Monthly payment"],
-  ["covered", "Covered by a yearly payment"],
-  ["failed", "Payment failed"],
-  ["cancelled", "Subscription cancelled"],
-  ["upcoming", "Not yet"],
-];
+// Every state a cell can be in, so the legend cannot drift from the grid.
+const LEGEND: Cell[] = ["paid", "recovered", "covered", "pending", "failed", "cancelled", "upcoming"];
+
+const sentenceCase = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+// Customer label column plus the gap before the bars. The month header indents by the same amount.
+const LABEL_COL = "170px";
+const GAP = "gap-1.5 sm:gap-4";
 
 const BADGE_STYLE: Record<TimelineEvent["tone"], string> = {
   success: "bg-success-bg text-success",
@@ -98,6 +102,7 @@ export function TimeMachineView() {
   }, [advancing, machine]);
 
   async function advance() {
+    if (machine && isYearComplete(machine)) return;
     setAdvancing(true);
     try {
       const res = await fetch("/api/time-machine/advance", { method: "POST" });
@@ -124,6 +129,8 @@ export function TimeMachineView() {
 
   const grid = buildGrid(machine);
   const events = describeEvents(machine);
+  const yearComplete = isYearComplete(machine);
+  const atStart = isAtStart(machine);
 
   return (
     <>
@@ -135,17 +142,30 @@ export function TimeMachineView() {
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="rounded-xl border border-border bg-card px-3.5 py-2.5">
             <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Sandbox date</div>
-            <div className="font-mono text-base" aria-live="polite">{sandboxDate(machine.clock_time)}</div>
+            <div className="font-mono text-base" aria-live="polite">{sandboxDate(displayClockTime(machine))}</div>
           </div>
           <Button
             onClick={advance}
-            disabled={advancing}
+            disabled={advancing || yearComplete}
             className="h-auto rounded-xl px-[18px] py-3 text-sm font-semibold"
           >
-            {advancing ? "Advancing…" : "Advance one month"}
+            {yearComplete ? "Year complete" : advancing ? "Advancing…" : "Advance one month"}
           </Button>
         </div>
       </div>
+
+      {yearComplete ? (
+        <p className="text-[13px] text-muted-foreground">
+          The first year is done. A test clock only moves forward, so to start again delete it in the Stripe Dashboard and run{" "}
+          <span className="font-mono">make seed</span>.
+        </p>
+      ) : (
+        atStart && (
+          <p className="text-[13px] text-muted-foreground">
+            Everyone has just subscribed. Advance one month to see the first renewals.
+          </p>
+        )
+      )}
 
       {error && (
         <p role="alert" className="rounded-lg bg-failure-bg px-3 py-2 text-[13px] font-semibold text-failure">
@@ -153,19 +173,27 @@ export function TimeMachineView() {
         </p>
       )}
 
-      <section className="rounded-card border border-border bg-card px-7 py-6" aria-label="Billing timeline">
-        <div className="mb-2.5 flex gap-4 pl-[170px] font-mono text-xs text-muted-foreground" aria-hidden="true">
+      <section
+        className="rounded-card border border-border bg-card px-5 py-6 sm:px-7"
+        aria-label="Billing timeline"
+        style={{ "--label-col": LABEL_COL } as React.CSSProperties}
+      >
+        <div className={`mb-2.5 flex ${GAP} font-mono text-xs text-muted-foreground sm:pl-[var(--label-col)]`} aria-hidden="true">
           {grid.months.map((m, i) => (
-            <span key={i} className="flex-1 text-center">
-              {m.label}
+            <span key={i} className="min-w-0 flex-1 text-center">
+              <span className="hidden sm:inline">{m.label}</span>
+              <span className="sm:hidden">{m.label.charAt(0)}</span>
             </span>
           ))}
         </div>
         {grid.rows.map((row) => {
           const failed = row.cells.includes("failed");
           return (
-            <div key={row.name} className="flex items-center gap-4 border-t border-timeline py-3.5">
-              <div className="w-[154px] shrink-0">
+            <div
+              key={row.name}
+              className="flex flex-col gap-2 border-t border-timeline py-3.5 sm:flex-row sm:items-center sm:gap-4"
+            >
+              <div className="shrink-0 sm:w-[calc(var(--label-col)-1rem)]">
                 <div className="font-bold">{row.name}</div>
                 <div className="text-xs text-muted-foreground">
                   Pro {row.interval === "year" ? "yearly" : "monthly"} · {row.invoiceCount}{" "}
@@ -173,14 +201,15 @@ export function TimeMachineView() {
                   {failed ? " · card declined" : ""}
                 </div>
               </div>
-              <ul className="flex flex-1 items-center gap-4">
+              <ul className={`flex flex-1 items-center ${GAP}`}>
                 {row.cells.map((cell, i) => (
                   <li
                     key={i}
-                    title={`${grid.months[i].label}: ${CELL_LABEL[cell]}`}
-                    className={`h-3 flex-1 rounded-md ${CELL_STYLE[cell]}`}
+                    tabIndex={0}
+                    className={`group relative h-4 min-w-0 flex-1 rounded-md outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent-text ${CELL_STYLE[cell]}`}
                   >
-                    <span className="sr-only">
+                    {/* Shown on hover, keyboard focus and tap; always in the DOM for screen readers. */}
+                    <span className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-xs font-semibold text-background opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100">
                       {row.name}, {grid.months[i].label}: {CELL_LABEL[cell]}
                     </span>
                   </li>
@@ -190,10 +219,10 @@ export function TimeMachineView() {
           );
         })}
         <ul className="mt-3.5 flex flex-wrap gap-[18px] text-xs text-body">
-          {LEGEND.map(([cell, label]) => (
+          {LEGEND.filter((cell) => grid.rows.some((row) => row.cells.includes(cell))).map((cell) => (
             <li key={cell} className="flex items-center">
               <span className={`mr-1.5 inline-block h-2 w-[18px] rounded ${CELL_STYLE[cell]}`} aria-hidden="true" />
-              {label}
+              {sentenceCase(CELL_LABEL[cell])}
             </li>
           ))}
         </ul>

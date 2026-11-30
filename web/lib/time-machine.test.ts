@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildGrid, describeEvents, type ClockInvoice, type TimeMachine } from "./time-machine";
+import { buildGrid, describeEvents, displayClockTime, isAtStart, isYearComplete, type ClockInvoice, type TimeMachine } from "./time-machine";
 
 // First of each month, 00:00 UTC.
 const DEC_1_2026 = 1796083200;
@@ -211,5 +211,40 @@ describe("describeEvents", () => {
       badge: "Recovered",
       tone: "success",
     });
+  });
+});
+
+describe("the one-year limit", () => {
+  // Dec 2026 is the first month; the twelfth month on screen is Nov 2027.
+  const month = (n: number) => Date.UTC(2026, 11 + n, 1) / 1000;
+  const at = (advances: number): TimeMachine => ({
+    clock_time: month(advances),
+    advancing: false,
+    customers: [
+      {
+        name: "Ana",
+        interval: "month",
+        invoices: Array.from({ length: advances + 1 }, (_, n) => invoice(`in_${n}`, month(n))),
+      },
+    ],
+  });
+
+  it("starts at the signup and is not complete until the twelfth month on screen", () => {
+    expect(isAtStart(at(0))).toBe(true);
+    expect(isAtStart(at(1))).toBe(false);
+    expect(isYearComplete(at(10))).toBe(false);
+    expect(isYearComplete(at(11))).toBe(true);
+  });
+
+  it("keeps a year-two invoice out of the event list", () => {
+    const events = describeEvents(at(12));
+
+    expect(events).toHaveLength(12);
+    expect(events.some((e) => e.id === "in_12")).toBe(false);
+  });
+
+  it("never shows a sandbox date past the last month of the first year", () => {
+    expect(displayClockTime(at(5))).toBe(month(5));
+    expect(displayClockTime(at(15))).toBe(month(11));
   });
 });
