@@ -11,7 +11,16 @@ from stripe import StripeObject
 import pytest
 import stripe
 
-from api.gateway import PaymentDetails, PaymentNotFound, Plan, PlanCatalog, StripeGateway
+from api.gateway import (
+    ClockCustomer,
+    ClockInvoice,
+    PaymentDetails,
+    PaymentNotFound,
+    Plan,
+    PlanCatalog,
+    StripeGateway,
+    TimeMachine,
+)
 
 
 def obj(data: dict) -> StripeObject:
@@ -217,3 +226,94 @@ def test_plans_are_the_active_recurring_prices_of_the_oldest_safeplate_product()
             Plan("price_month_900", "month", 900, "usd"),
         ],
     )
+
+
+class StubClockClient:
+    """Stands in for the Stripe calls behind the time machine. Returns real StripeObjects."""
+
+    def __init__(self, clocks, customers, subscriptions, invoices):
+        self.advanced = []
+        self.v1 = SimpleNamespace(
+            test_helpers=SimpleNamespace(
+                test_clocks=SimpleNamespace(
+                    list=lambda params=None: clocks,
+                    advance=lambda clock_id, params=None: self.advanced.append((clock_id, params)),
+                )
+            ),
+            customers=SimpleNamespace(list=lambda params=None: customers),
+            subscriptions=SimpleNamespace(
+                list=lambda params=None: subscriptions[params["customer"]]
+            ),
+            invoices=SimpleNamespace(list=lambda params=None: invoices[params["customer"]]),
+        )
+
+
+def test_time_machine_reads_the_clock_and_lists_each_customers_invoices_oldest_first():
+    clocks = obj({"data": [{"id": "clock_1", "name": "SafePlate time machine", "frozen_time": 1801440000, "status": "ready"}]})
+    customers = obj({"data": [{"id": "cus_lena", "name": "Lena"}]})
+    subscriptions = {
+        "cus_lena": obj({"data": [{"items": {"data": [{"price": {"recurring": {"interval": "month"}}}]}}]})
+    }
+    # Stripe lists newest first; the failed renewal comes first in the response.
+    invoices = {
+        "cus_lena": obj(
+            {
+                "data": [
+                    {
+                        "id": "in_2", "amount_due": 900, "currency": "usd", "status": "open",
+                        "created": 1801440000, "attempt_count": 1, "next_payment_attempt": 1801612800,
+                    },
+                    {
+                        "id": "in_1", "amount_due": 900, "currency": "usd", "status": "paid",
+                        "created": 1798761600, "attempt_count": 1, "next_payment_attempt": None,
+                    },
+                ]
+            }
+        )
+    }
+    gateway = StripeGateway(client=StubClockClient(clocks, customers, subscriptions, invoices))
+
+    assert gateway.get_time_machine() == TimeMachine(
+        clock_time=1801440000,
+        advancing=False,
+        customers=[
+            ClockCustomer(
+                name="Lena",
+                interval="month",
+                invoices=[
+                    ClockInvoice("in_1", 900, "usd", "paid", 1798761600, 1, None),
+                    ClockInvoice("in_2", 900, "usd", "failed", 1801440000, 1, 1801612800),
+                ],
+            )
+        ],
+    )
+
+
+def test_time_machine_lists_customers_in_the_order_they_were_created():
+    clocks = obj({"data": [{"id": "clock_1", "name": "SafePlate time machine", "frozen_time": 1796083200, "status": "ready"}]})
+    # Stripe lists newest first: Lena was created last.
+    customers = obj({"data": [{"id": "cus_lena", "name": "Lena"}, {"id": "cus_ana", "name": "Ana"}]})
+    sub = obj({"data": [{"items": {"data": [{"price": {"recurring": {"interval": "month"}}}]}}]})
+    no_invoices = obj({"data": []})
+    gateway = StripeGateway(
+        client=StubClockClient(
+            clocks, customers, {"cus_lena": sub, "cus_ana": sub}, {"cus_lena": no_invoices, "cus_ana": no_invoices}
+        )
+    )
+
+    assert [c.name for c in gateway.get_time_machine().customers] == ["Ana", "Lena"]
+
+
+def test_time_machine_reports_when_stripe_cancelled_a_customers_subscription():
+    clocks = obj({"data": [{"id": "clock_1", "name": "SafePlate time machine", "frozen_time": 1801443600, "status": "ready"}]})
+    customers = obj({"data": [{"id": "cus_lena", "name": "Lena"}]})
+    subscriptions = {
+        "cus_lena": obj(
+            {"data": [{"status": "canceled", "items": {"data": [{"price": {"recurring": {"interval": "month"}}}]}}]}
+        )
+    }
+    gateway = StripeGateway(
+        client=StubClockClient(clocks, customers, subscriptions, {"cus_lena": obj({"data": []})})
+    )
+
+    assert gateway.get_time_machine().customers[0].subscription_status == "canceled"

@@ -33,6 +33,11 @@
   --logo-dot: #0f172a;
   --logo-coin: #4f46e5;
   --logo-coin-center: #ffffff;
+  --cell-paid: #4f46e5;
+  --cell-covered: #a5b4fc;
+  --cell-failed: #dc2626;
+  --cell-failed-hatch: #fca5a5;
+  --cell-ring: #c7d2fe; /* outline on a payment recovered by a retry */
   --radius: 1.25rem;
 }
 
@@ -65,6 +70,11 @@
   --logo-dot: #ffffff;
   --logo-coin: #a5b4fc;
   --logo-coin-center: #151b2b;
+  --cell-paid: #818cf8;
+  --cell-covered: #5a60c8;
+  --cell-failed: #f87171;
+  --cell-failed-hatch: #7f1d1d;
+  --cell-ring: #5a60c8;
 }
 
 @theme inline {
@@ -104,6 +114,10 @@
   --color-timeline: var(--timeline-line);
   --color-dot-neutral: var(--dot-neutral);
   --color-dot-end: var(--dot-end);
+  --color-cell-paid: var(--cell-paid);
+  --color-cell-covered: var(--cell-covered);
+  --color-cell-failed: var(--cell-failed);
+  --color-cell-ring: var(--cell-ring);
 
   --font-sans: var(--font-manrope), system-ui, sans-serif;
   --font-mono: var(--font-dm-mono), ui-monospace, monospace;

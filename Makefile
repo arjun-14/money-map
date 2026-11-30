@@ -2,7 +2,7 @@
 
 # Run before `make dev`: DuckDB lets only one process write to the file at a time.
 seed:
-	uv run python scripts/seed_stripe.py
+	PYTHONPATH=. uv run python scripts/seed_stripe.py
 
 # API (8000), Stripe webhook listener, and web app (3000). Ctrl-C stops all three.
 dev:

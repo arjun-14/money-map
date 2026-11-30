@@ -18,6 +18,8 @@ class FakeStripe:
     def __init__(self):
         self.payments: dict[str, PaymentDetails] = {}
         self.checkouts: list[dict] = []
+        self.time_machine = None
+        self.advanced_to: list[int] = []
         # Yearly listed first on purpose: the API, not Stripe's ordering, decides display order.
         self.catalog = PlanCatalog(
             product_name="SafePlate Pro",
@@ -32,6 +34,14 @@ class FakeStripe:
         if self.catalog is None:
             raise ProductNotSeeded()
         return self.catalog
+
+    def get_time_machine(self):
+        if self.time_machine is None:
+            raise ProductNotSeeded()
+        return self.time_machine
+
+    def advance_clock(self, frozen_time: int) -> None:
+        self.advanced_to.append(frozen_time)
 
     def create_checkout_session(self, price_id: str, success_url: str, cancel_url: str) -> str:
         self.checkouts.append(

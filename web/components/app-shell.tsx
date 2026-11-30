@@ -2,33 +2,43 @@ import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 const NAV = [
-  { label: "Your first dollar", href: "/pricing", active: true },
-  { label: "Time machine" },
-  { label: "Upgrades" },
-  { label: "Where money goes" },
-  { label: "Founder metrics" },
-  { label: "Pricing playground" },
+  { id: "first-dollar", label: "Your first dollar", href: "/pricing" },
+  { id: "time-machine", label: "Time machine", href: "/time-machine" },
+  { id: "upgrades", label: "Upgrades" },
+  { id: "money-flow", label: "Where money goes" },
+  { id: "metrics", label: "Founder metrics" },
+  { id: "playground", label: "Pricing playground" },
 ];
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({
+  children,
+  active = "first-dollar",
+}: {
+  children: React.ReactNode;
+  active?: string;
+}) {
   return (
     <div className="flex min-h-screen flex-wrap">
       <aside className="flex min-w-[200px] max-w-[240px] flex-[1_1_220px] flex-col gap-7 border-r border-border bg-card px-5 py-7">
         <Logo size={30} wordmark />
         <nav aria-label="Main" className="flex flex-col gap-1 text-sm font-medium">
           {NAV.map((item) =>
-            item.active ? (
+            item.href ? (
               <a
-                key={item.label}
+                key={item.id}
                 href={item.href}
-                aria-current="page"
-                className="rounded-[10px] bg-accent-tint px-3 py-2.5 text-accent-tint-text"
+                aria-current={item.id === active ? "page" : undefined}
+                className={
+                  item.id === active
+                    ? "rounded-[10px] bg-accent-tint px-3 py-2.5 text-accent-tint-text"
+                    : "rounded-[10px] px-3 py-2.5 hover:bg-subtle hover:text-foreground"
+                }
               >
                 {item.label}
               </a>
             ) : (
               <span
-                key={item.label}
+                key={item.id}
                 aria-disabled="true"
                 title="Coming in a later slice"
                 className="rounded-[10px] px-3 py-2.5 text-muted-foreground"

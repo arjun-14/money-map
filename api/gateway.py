@@ -51,6 +51,51 @@ class PlanCatalog:
     plans: list[Plan]
 
 
+@dataclass(frozen=True)
+class ClockInvoice:
+    """One invoice of a test clock customer. Money is integer cents."""
+
+    invoice_id: str
+    amount: int
+    currency: str
+    status: str
+    billed_at: int  # unix seconds, on the sandbox clock
+    attempt_count: int
+    next_attempt_at: int | None
+
+
+@dataclass(frozen=True)
+class ClockCustomer:
+    name: str
+    interval: str  # "month" or "year"
+    invoices: list[ClockInvoice]
+    subscription_status: str | None = None  # e.g. "active", or "canceled" once Stripe gives up on a card
+
+
+@dataclass(frozen=True)
+class TimeMachine:
+    clock_time: int  # unix seconds, the sandbox's "now"
+    advancing: bool
+    customers: list[ClockCustomer]
+
+
+CLOCK_NAME = "SafePlate time machine"
+
+
+def _clock_invoice(invoice) -> ClockInvoice:
+    # An open invoice that has already been tried is a failed payment Stripe will retry.
+    failed = invoice.status == "open" and invoice.attempt_count > 0
+    return ClockInvoice(
+        invoice_id=invoice.id,
+        amount=invoice.amount_due,
+        currency=invoice.currency,
+        status="failed" if failed else invoice.status,
+        billed_at=invoice.created,
+        attempt_count=invoice.attempt_count,
+        next_attempt_at=invoice.next_payment_attempt,
+    )
+
+
 class StripeGateway:
     """The only code that talks to Stripe's API. Tests replace it with a fake."""
 
@@ -84,6 +129,51 @@ class StripeGateway:
             product_name=product.name,
             product_description=getattr(product, "description", None),
             plans=plans,
+        )
+
+    def _find_clock(self):
+        clocks = self._client.v1.test_helpers.test_clocks.list(params={"limit": 100})
+        mine = [c for c in clocks.data if c.name == CLOCK_NAME]
+        if not mine:
+            raise ProductNotSeeded()
+        return mine[0]
+
+    def get_time_machine(self) -> TimeMachine:
+        """The SafePlate test clock, its customers, and every invoice each one has had."""
+        clock = self._find_clock()
+        customers = self._client.v1.customers.list(
+            params={"test_clock": clock.id, "limit": 100}
+        )
+        result = []
+        # Stripe lists newest first; show them in the order they were created.
+        for customer in reversed(customers.data):
+            subs = self._client.v1.subscriptions.list(
+                params={"customer": customer.id, "status": "all", "limit": 1}
+            )
+            recurring = subs.data[0].items.data[0].price.recurring if subs.data else None
+            invoices = self._client.v1.invoices.list(
+                params={"customer": customer.id, "limit": 100}
+            )
+            result.append(
+                ClockCustomer(
+                    name=customer.name,
+                    interval=getattr(recurring, "interval", None),
+                    subscription_status=getattr(subs.data[0], "status", None) if subs.data else None,
+                    invoices=sorted(
+                        (_clock_invoice(i) for i in invoices.data), key=lambda i: i.billed_at
+                    ),
+                )
+            )
+        return TimeMachine(
+            clock_time=clock.frozen_time,
+            advancing=clock.status == "advancing",
+            customers=result,
+        )
+
+    def advance_clock(self, frozen_time: int) -> None:
+        clock = self._find_clock()
+        self._client.v1.test_helpers.test_clocks.advance(
+            clock.id, params={"frozen_time": frozen_time}
         )
 
     def create_checkout_session(self, price_id: str, success_url: str, cancel_url: str) -> str:

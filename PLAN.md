@@ -17,7 +17,7 @@ The pretend SaaS is **SafePlate**, an allergen classifier built at TIDALHACK:26.
 - We can stop after any slice and still have a demo.
 - Before a slice is called done, its flow runs in a real browser (`make e2e`, Playwright against a real sandbox payment), and any fee or net shown is compared with `stripe balance_transactions retrieve`. From slice 2 on, the same test also runs against the deployed site.
 
-**Status:** slices 1 and 2 are done and deployed. Slice 3 is next.
+**Status:** slices 1 and 2 are done and deployed. Slice 3 is done locally (not deployed yet). Slice 4 is next.
 
 ## Stack
 
@@ -82,8 +82,17 @@ Build:
 - Cards: Subscription, Invoice, Test clock, Failed payment.
 
 Done when:
-- [ ] Advancing 12 months shows 12 invoices for a monthly customer.
-- [ ] The failed card customer shows the failure and what Stripe did next.
+- [x] Advancing 12 months shows 12 invoices for a monthly customer. (Ana: 12 invoices in the first year on screen; Stripe holds 13 because day 0 plus 12 renewals; the 13th is year two.)
+- [x] The failed card customer shows the failure and what Stripe did next. (Lena: declined on Jan 1, Stripe tried 9 times, then cancelled the subscription, as the sandbox's billing settings say.)
+
+Notes:
+- Customers are Ana (monthly), Marco (yearly), Lena (monthly, card swapped to one that declines after the first payment). Priya's upgrade moves to slice 4. Time machine data is read live from Stripe; nothing is stored in DuckDB.
+- A renewal invoice is a draft for about an hour before Stripe charges it, so "Advance one month" stops one hour past midnight on the 1st; stopping exactly on midnight leaves every new invoice unpaid.
+- A test clock only moves forward. To restart the demo, delete the clock in the Dashboard and run `make seed`.
+- Customers on a test clock do not appear in a plain customer list; pass `test_clock`.
+- The API key now also needs Test clocks (write); the seed key needs Customers, Subscriptions, PaymentMethods and Test clocks (write). See `.env.example`.
+- Because the sandbox's retry policy cancels Lena's subscription within one advance, the mockup's "retry succeeded" story does not happen with this card. The screen supports it (a paid invoice with more than one attempt reads as recovered) but it is untested against real Stripe.
+- Not deployed yet: the Render API needs the new key permissions and a re-seed against the same sandbox.
 
 ## Slice 4 (days 5 to 6): Upgrades
 
