@@ -23,7 +23,7 @@ function PlanCard({
 }) {
   return (
     <section
-      className={`flex min-w-0 flex-[1_1_220px] flex-col gap-4 rounded-card bg-card p-6 ${
+      className={`card-interactive relative flex min-w-0 flex-[1_1_220px] flex-col gap-4 rounded-card bg-card p-6 ${
         highlighted ? "border-2 border-primary shadow-[0_8px_24px_rgba(79,70,229,0.10)]" : "border border-border shadow-sm"
       }`}
     >
@@ -80,9 +80,6 @@ export async function PricingContent() {
       </div>
 
       <div className="flex flex-wrap gap-5">
-        <PlanCard name="Free" price="$0" per="forever" features={["5 menu scans a month", "Community support"]}>
-          <p className="text-[13px] text-muted-foreground">No payment, so there is nothing for Stripe to follow.</p>
-        </PlanCard>
         {monthly && (
           <PlanCard
             name={`${catalog.product.name.replace(/^SafePlate /, "")} monthly`}
@@ -99,7 +96,7 @@ export async function PricingContent() {
             name={`${catalog.product.name.replace(/^SafePlate /, "")} yearly`}
             price={money(yearly)}
             per={perInterval("year")}
-            badge={savings && savings.monthsFree > 0 ? `${savings.monthsFree} months free` : undefined}
+            badge={savings && savings.monthsFree > 0 ? `Best value · ${savings.monthsFree} months free` : "Best value"}
             features={[
               "Everything in monthly",
               savings && savings.savedCents > 0

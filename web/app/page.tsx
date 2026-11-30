@@ -32,7 +32,7 @@ export default function Welcome() {
         <div className="flex flex-wrap gap-5">
           <Link
             href="/pricing"
-            className="flex min-w-0 flex-[1_1_380px] flex-col gap-4 rounded-[24px] border-2 border-primary bg-card p-[30px] shadow-[0_8px_24px_rgba(79,70,229,0.10)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            className="card-interactive group flex min-w-0 flex-[1_1_380px] flex-col gap-4 rounded-[24px] border-2 border-primary bg-card p-[30px] shadow-[0_8px_24px_rgba(79,70,229,0.10)]"
           >
             <span className="self-start rounded-full bg-accent-tint px-2.5 py-[5px] text-xs font-bold text-accent-tint-text">
               Ready in one click
@@ -47,14 +47,14 @@ export default function Welcome() {
             <Suspense fallback={null}>
               <WelcomeChips />
             </Suspense>
-            <span className="mt-1 self-start rounded-xl bg-primary px-5 py-[13px] text-[15px] font-bold text-primary-foreground">
+            <span className="mt-1 self-start rounded-xl bg-primary px-5 py-[13px] text-[15px] font-bold text-primary-foreground transition group-hover:brightness-110">
               Start the tour →
             </span>
           </Link>
 
           <div
             aria-disabled="true"
-            className="flex min-w-0 flex-[1_1_380px] flex-col gap-4 rounded-[24px] border border-border bg-card p-[30px]"
+            className="flex min-w-0 flex-[1_1_380px] flex-col gap-4 cursor-not-allowed rounded-[24px] border border-border bg-card p-[30px]"
           >
             <div className="flex items-center justify-between">
               <div className="flex size-[52px] items-center justify-center rounded-[14px] bg-subtle">

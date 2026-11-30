@@ -39,7 +39,7 @@ export function SubscribeButton({
         onClick={subscribe}
         disabled={state === "loading"}
         variant={highlighted ? "default" : "outline"}
-        className="h-auto w-full rounded-xl px-[18px] py-3 text-sm font-semibold"
+        className="h-auto w-full rounded-xl px-[18px] py-3 text-sm font-semibold active:translate-none! after:absolute after:inset-0 after:rounded-card after:content-['']"
       >
         {state === "loading" ? "Opening Checkout…" : label}
       </Button>

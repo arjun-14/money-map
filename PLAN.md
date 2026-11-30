@@ -58,7 +58,7 @@ Notes:
 ## Slice 2 (day 2): Pricing page and a public link (done)
 
 Build:
-- Add a yearly plan ($90, 2 months free) and a free tier. The free tier is a page-only card: no Stripe object, nothing charged.
+- Add a yearly plan ($90, 2 months free). No free tier: it has no Stripe object, so there is nothing to follow (removed after slice 2).
 - Add the welcome screen: "Explore SafePlate" opens the app; "Create your own app" shows as coming soon until slice 8. No login. The Welcome chips show only facts that are true (live prices); the mockup's "150 subscribers" and "12 months of history" return once slice 3 creates that data.
 - Pricing page reads plans live from Stripe (no local copy of prices). `POST /checkout` takes a `price_id` and refuses any price that is not a SafePlate plan.
 - Deployed: web on Vercel, API on Render (free plan). A deployed webhook destination is registered in the sandbox with its own signing secret.

@@ -110,11 +110,37 @@
   --radius-card: 1.25rem;
 }
 
+/* Only cards that are themselves a link or button use this. Info cards stay still. */
+@utility card-interactive {
+  cursor: pointer;
+  transition: transform 200ms, box-shadow 200ms, border-color 200ms;
+  &:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in oklab, var(--primary) 70%, transparent);
+    box-shadow: 0 12px 32px rgba(79, 70, 229, 0.18);
+  }
+  &:focus-visible,
+  &:has(:focus-visible) {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+    &:hover {
+      transform: none;
+    }
+  }
+}
+
 @layer base {
   * {
     @apply border-border;
   }
   body {
     @apply bg-background text-foreground font-sans;
+  }
+  button:not(:disabled),
+  [role="button"] {
+    cursor: pointer;
   }
 }
