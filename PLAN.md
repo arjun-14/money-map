@@ -15,6 +15,9 @@ The pretend SaaS is **SafePlate**, an allergen classifier built at TIDALHACK:26.
 - Each slice adds cards to a "What Stripe is doing" panel that explains the Stripe object behind the screen in one plain sentence.
 - Each slice ends with 3 lines in `docs/learning-log.md`: what was learned about Stripe.
 - We can stop after any slice and still have a demo.
+- Before a slice is called done, its flow runs in a real browser (`make e2e`, Playwright against a real sandbox payment), and any fee or net shown is compared with `stripe balance_transactions retrieve`. From slice 2 on, the same test also runs against the deployed site.
+
+**Status:** slices 1 and 2 are done and deployed. Slice 3 is next.
 
 ## Stack
 
@@ -34,32 +37,41 @@ Stripe sandbox, Stripe CLI, Python, FastAPI, DuckDB, dbt (DuckDB adapter, from s
 | 8 | 13 to 14 | Create your own app | Products, Prices, metadata | A visitor names their own app and every screen runs on it |
 | 9 | 15 to 16 | Polish and demo | | Dark mode, motion, README, backup video |
 
-## Slice 1 (day 1): First dollar
+## Slice 1 (day 1): First dollar (done)
 
 Build:
 - Script creates a SafePlate product with one price ($9/month) in the sandbox.
-- Next.js page with a "Subscribe to SafePlate" button; FastAPI creates a Checkout Session and redirects.
+- Next.js page with a "Subscribe to SafePlate" button; FastAPI creates a Checkout Session and redirects. (From slice 2 the button lives on `/pricing`.)
 - Pay with a Stripe test card; webhook receiver (`stripe listen` locally) stores the payment in DuckDB.
 - Success page shows payment, Stripe fee and net, read from the balance transaction.
 - First "What Stripe is doing" cards: Product, Price, Checkout Session, Balance Transaction.
 
 Done when:
-- [ ] Subscribe → pay with test card → success page works end to end.
-- [ ] Fee and net match the balance transaction in the Stripe Dashboard.
-- [ ] Committed, with a short README.
+- [x] Subscribe → pay with test card → success page works end to end.
+- [x] Fee and net match the balance transaction in the Stripe Dashboard.
+- [x] Committed, with a short README.
 
-## Slice 2 (day 2): Pricing page and a public link
+Notes:
+- Fee, net and gross come from the balance transaction, never computed. The "Lands in your bank" step is an expected date from `available_on` (shown in UTC), not a real payout.
+- `search()` in the Stripe API can lag by up to a minute, so "find or create" code uses `list()` (a duplicate product came from this).
+
+## Slice 2 (day 2): Pricing page and a public link (done)
 
 Build:
-- Add a yearly plan ($90) and a free tier.
-- Add the welcome screen: "Explore SafePlate" opens the app; "Create your own app" shows as coming soon until slice 8. No login.
-- Pricing page reads plans from Stripe.
-- Deploy web to Vercel and API to a free host; register the deployed webhook endpoint in the sandbox.
-- Verify webhook signatures; ignore duplicate events.
+- Add a yearly plan ($90, 2 months free) and a free tier. The free tier is a page-only card: no Stripe object, nothing charged.
+- Add the welcome screen: "Explore SafePlate" opens the app; "Create your own app" shows as coming soon until slice 8. No login. The Welcome chips show only facts that are true (live prices); the mockup's "150 subscribers" and "12 months of history" return once slice 3 creates that data.
+- Pricing page reads plans live from Stripe (no local copy of prices). `POST /checkout` takes a `price_id` and refuses any price that is not a SafePlate plan.
+- Deployed: web on Vercel, API on Render (free plan). A deployed webhook destination is registered in the sandbox with its own signing secret.
+- Webhook signatures are verified and duplicate events ignored (done in slice 1).
+- The payment endpoint re-reads Stripe when the DuckDB row is missing, so a webhook that is late, or a wiped disk, never breaks the success page.
 
 Done when:
-- [ ] Public link works with nothing running locally.
-- [ ] Changing a price in the Stripe Dashboard shows up on the page.
+- [x] Public link works with nothing running locally.
+- [x] Changing a price in the Stripe Dashboard shows up on the page (about 4 seconds).
+
+Notes:
+- Render's free plan sleeps after about 15 minutes idle (about 1 minute to wake) and wipes local files, including the DuckDB file, on every restart or redeploy.
+- Use the Vercel production domain, not a per-deployment URL: those sit behind Vercel login by default.
 
 ## Slice 3 (days 3 to 4): Time machine
 
@@ -89,6 +101,7 @@ Build:
 - Add a refund and a dispute to seed data.
 - Animated flow for a period: gross charges → fees → refunds → net → payout.
 - Introduce dbt to model balance transactions and payouts.
+- Open question to settle before building: the free Render plan wipes DuckDB on every restart. The dbt models need data on the host, so either rebuild DuckDB from Stripe at startup (the seed data is deterministic) or move to a persistent store (paid Render disk, Fly volume, or a hosted DuckDB).
 
 Done when:
 - [ ] Flow totals match the sum of balance transactions to the cent.
