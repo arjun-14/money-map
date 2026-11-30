@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { useLastPayment } from "@/components/use-last-payment";
 import { Button } from "@/components/ui/button";
 
 export function SubscribeButton({
@@ -15,6 +16,7 @@ export function SubscribeButton({
 }) {
   const [state, setState] = useState<"idle" | "loading" | "error">("idle");
   const [message, setMessage] = useState("");
+  const paidBefore = useLastPayment() !== null;
 
   async function subscribe() {
     setState("loading");
@@ -41,7 +43,7 @@ export function SubscribeButton({
         variant={highlighted ? "default" : "outline"}
         className="h-auto w-full rounded-xl px-[18px] py-3 text-sm font-semibold active:translate-none! after:absolute after:inset-0 after:rounded-card after:content-['']"
       >
-        {state === "loading" ? "Opening Checkout…" : label}
+        {state === "loading" ? "Opening Checkout…" : paidBefore ? "Pay again (new test customer)" : label}
       </Button>
       {state === "error" && (
         <p role="alert" className="mt-3 rounded-lg bg-failure-bg px-3 py-2 text-[13px] font-semibold text-failure">

@@ -56,7 +56,31 @@ test("welcome, explore, pay monthly with the 4242 test card, see the fee and wha
   await expect(page.getByText("−$0.56")).toBeVisible();
   await expect(page.getByText("$8.44").first()).toBeVisible();
   await expect(page.getByText("93.8%")).toBeVisible();
-  await expect(page.getByText("every month")).toBeVisible();
+  await expect(page.getByText("Next: fast forward a year")).toBeVisible();
+
+  // Coming back to the pricing page remembers the payment instead of acting like a first visit.
+  await page.getByRole("link", { name: "Your first dollar" }).click();
+  await page.waitForURL(/\/pricing/);
+  await expect(page.getByText(/You subscribed to Pro monthly/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pay again (new test customer)" })).toHaveCount(2);
+  await page.getByRole("link", { name: "View your payment →" }).click();
+  await expect(page.getByText("Follow the $9.00")).toBeVisible({ timeout: 30_000 });
+  await page.goBack();
+  await page.getByRole("button", { name: "Forget this" }).click();
+  await expect(page.getByText(/You subscribed to/)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Subscribe monthly" })).toBeVisible();
+});
+
+test("light by default, even on a dark system; the saved choice wins", async ({ browser }) => {
+  const ctx = await browser.newContext({ colorScheme: "dark" });
+  const page = await ctx.newPage();
+  await page.goto("/");
+  await expect(page.locator("html")).not.toHaveClass(/dark/);
+  await page.getByRole("button", { name: "Toggle light and dark mode" }).click();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  await page.reload();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  await ctx.close();
 });
 
 test("pay yearly: the success page shows $90.00, the fee, and 'every year'", async ({ page }) => {
@@ -71,5 +95,4 @@ test("pay yearly: the success page shows $90.00, the fee, and 'every year'", asy
   // 2.9% of $90.00 is $2.61, plus 30 cents
   await expect(page.getByText("−$2.91")).toBeVisible();
   await expect(page.getByText("$87.09").first()).toBeVisible();
-  await expect(page.getByText("every year")).toBeVisible();
 });

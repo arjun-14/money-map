@@ -1,3 +1,4 @@
+import { LastPaymentBanner } from "@/components/last-payment-banner";
 import { SubscribeButton } from "@/components/subscribe-button";
 import { getPlans } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
@@ -71,6 +72,8 @@ export async function PricingContent() {
         <div className="text-[13px] font-semibold text-muted-foreground">SafePlate · your first dollar</div>
         <h1 className="mt-1.5 text-[32px] font-extrabold tracking-[-0.03em]">Choose a plan</h1>
       </div>
+
+      <LastPaymentBanner />
 
       <div className="flex flex-wrap gap-5">
         {monthly && (

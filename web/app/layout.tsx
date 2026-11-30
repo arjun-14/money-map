@@ -19,8 +19,8 @@ export const metadata: Metadata = {
   description: "Follow every dollar from customer to bank, on a Stripe sandbox.",
 };
 
-// Runs before first paint: saved choice wins, otherwise the system setting.
-const themeScript = `(function(){try{var s=localStorage.getItem("theme");var d=s?s==="dark":matchMedia("(prefers-color-scheme: dark)").matches;document.documentElement.classList.toggle("dark",d)}catch(e){}})()`;
+// Runs before first paint: light unless the visitor saved dark.
+const themeScript = `(function(){try{var s=localStorage.getItem("theme");var d=s==="dark";document.documentElement.classList.toggle("dark",d)}catch(e){}})()`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

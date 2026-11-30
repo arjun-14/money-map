@@ -2,10 +2,9 @@
 
 import { useEffect, useState } from "react";
 
-import { WhatStripeIsDoing } from "@/components/what-stripe-is-doing";
 import { formatMoney, keepRate } from "@/lib/money";
 import { shortDate, shortDateUtc, type Payment } from "@/lib/payment";
-import { everyInterval } from "@/lib/plans";
+import { saveLastPayment } from "@/lib/last-payment";
 
 type State =
   | { kind: "waiting" }
@@ -34,6 +33,13 @@ function usePayment(sessionId: string | null): State {
       cancelled = true;
     };
   }, [sessionId]);
+
+  useEffect(() => {
+    if (state.kind === "ready" && state.payment.interval) {
+      const { session_id, interval, gross, currency } = state.payment;
+      saveLastPayment({ sessionId: session_id, interval, gross, currency });
+    }
+  }, [state]);
 
   return sessionId ? state : { kind: "missing" };
 }
@@ -149,30 +155,21 @@ export function PaymentView({ sessionId }: { sessionId: string | null }) {
             <div className="mt-1 font-mono text-[44px] tracking-[-0.02em]">{keepRate(p.net, p.gross)}</div>
             <div className="mt-1 text-[13px] text-key-card-muted">of every {money(p.gross)} subscription</div>
           </div>
-          <WhatStripeIsDoing
-            items={[
-              { name: "Product", text: "SafePlate Pro is what you sell." },
-              { name: "Price", text: `${money(p.gross)} ${everyInterval(p.interval ?? "month")} is how it is sold.` },
-              { name: "Checkout Session", text: `collected ${name === "A customer" ? "the" : `${name}'s`} card on a page Stripe hosts.` },
-              { name: "Balance Transaction", text: `is the ledger entry that records the ${money(p.gross)}, the ${money(p.fee)} fee and the ${money(p.net)} you keep.` },
-            ]}
-          />
+          <section className="flex flex-col gap-3 rounded-card border border-border bg-card p-6">
+            <div>
+              <div className="font-bold">Next: fast forward a year</div>
+              <div className="text-sm text-muted-foreground">Watch renewals, an upgrade, and a card that fails.</div>
+            </div>
+            <button
+              type="button"
+              disabled
+              className="w-full rounded-xl bg-primary px-[18px] py-3 text-sm font-semibold text-primary-foreground opacity-50"
+            >
+              Open the time machine · coming soon
+            </button>
+          </section>
         </div>
       </div>
-
-      <section className="flex flex-wrap items-center justify-between gap-4 rounded-card border border-border bg-card px-7 py-6">
-        <div>
-          <div className="font-bold">Next: fast forward a year</div>
-          <div className="text-sm text-muted-foreground">Watch renewals, an upgrade, and a card that fails.</div>
-        </div>
-        <button
-          type="button"
-          disabled
-          className="rounded-xl bg-primary px-[18px] py-3 text-sm font-semibold text-primary-foreground opacity-50"
-        >
-          Open the time machine · coming soon
-        </button>
-      </section>
     </>
   );
 }
