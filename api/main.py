@@ -14,6 +14,7 @@ class CheckoutRequest(BaseModel):
 
 def create_app(stripe, db_path: str, webhook_secret: str, web_url: str) -> FastAPI:
     app = FastAPI(title="Money Map API")
+    web_url = web_url.rstrip("/")  # a URL pasted into a dashboard often ends in "/"
     con = connect(db_path)
 
     def save_payment(p) -> None:

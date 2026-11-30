@@ -5,7 +5,7 @@ Learning tool and portfolio prototype. A new SaaS founder runs a pretend SaaS
 All data comes from a Stripe sandbox; no real money moves. Money Map is not Stripe
 material and is not affiliated with Stripe.
 
-Plan: [PLAN.md](PLAN.md). Slice 1 (first dollar) is built; Slice 2 (pricing page, public link) is in progress.
+Plan: [PLAN.md](PLAN.md). Slice 1 (first dollar) is built; Slice 2 (pricing page, public link) is built and deployed.
 
 ## Run it
 
