@@ -9,7 +9,7 @@
   --card: #ffffff;
   --border: #e5e7eb;
   --foreground: #0f172a;
-  --muted-foreground: #64748b;
+  --muted-foreground: #5b6b82; /* spec #64748B is 4.44:1 on #F6F7F9; darkened to pass 4.5:1 */
   --body: #334155;
   --accent-text: #4f46e5; /* indigo text/links, DM Mono object names */
   --accent-tint: #eef2ff; /* active nav background */

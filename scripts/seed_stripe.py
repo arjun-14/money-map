@@ -20,8 +20,11 @@ def main() -> None:
     load_dotenv()
     client = stripe.StripeClient(os.environ["SEED_STRIPE_API_KEY"])
 
-    found = client.products.search(params={"query": "metadata['app']:'safeplate' AND active:'true'"})
-    product = found.data[0] if found.data else client.products.create(
+    # list() is consistent right after a write; search() can lag by up to a minute.
+    # Oldest match wins so repeated runs always pick the same product.
+    active = client.v1.products.list(params={"active": True, "limit": 100})
+    mine = [p for p in active.data if (p.metadata.to_dict() if p.metadata else {}).get("app") == "safeplate"]
+    product = mine[-1] if mine else client.v1.products.create(
         params={
             "name": "SafePlate Pro",
             "description": "Allergen classifier for restaurant menus.",
@@ -29,7 +32,7 @@ def main() -> None:
         }
     )
 
-    prices = client.prices.list(params={"product": product.id, "active": True, "limit": 10})
+    prices = client.v1.prices.list(params={"product": product.id, "active": True, "limit": 10})
     price = next(
         (
             p for p in prices.data
@@ -37,7 +40,7 @@ def main() -> None:
             and p.recurring and p.recurring.interval == "month"
         ),
         None,
-    ) or client.prices.create(
+    ) or client.v1.prices.create(
         params={
             "product": product.id,
             "unit_amount": PRICE_CENTS,

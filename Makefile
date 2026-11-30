@@ -1,4 +1,4 @@
-.PHONY: seed dev test
+.PHONY: seed dev test e2e
 
 # Run before `make dev`: DuckDB lets only one process write to the file at a time.
 seed:
@@ -15,3 +15,7 @@ dev:
 test:
 	uv run pytest -q
 	npm --prefix web test
+
+# Real sandbox payment through a headless browser. Needs `make dev` running in another terminal.
+e2e:
+	npm --prefix web run e2e

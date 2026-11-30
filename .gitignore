@@ -6,3 +6,6 @@ data/
 node_modules/
 .next/
 .DS_Store
+web/e2e/results/
+web/test-results/
+web/playwright-report/

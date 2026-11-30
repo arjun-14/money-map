@@ -33,7 +33,7 @@ class StripeGateway:
         self._client = stripe.StripeClient(api_key)
 
     def create_checkout_session(self, price_id: str, success_url: str, cancel_url: str) -> str:
-        session = self._client.checkout.sessions.create(
+        session = self._client.v1.checkout.sessions.create(
             params={
                 "mode": "subscription",
                 "line_items": [{"price": price_id, "quantity": 1}],
@@ -45,25 +45,27 @@ class StripeGateway:
 
     def get_payment_details(self, session_id: str) -> PaymentDetails:
         """Follow session -> invoice -> payment -> charge -> balance transaction."""
-        session = self._client.checkout.sessions.retrieve(session_id)
-        payments = self._client.invoice_payments.list(
+        session = self._client.v1.checkout.sessions.retrieve(session_id)
+        payments = self._client.v1.invoice_payments.list(
             params={"invoice": session.invoice, "limit": 1}
         )
         payment_intent_id = payments.data[0].payment.payment_intent
-        intent = self._client.payment_intents.retrieve(
+        intent = self._client.v1.payment_intents.retrieve(
             payment_intent_id, params={"expand": ["latest_charge.balance_transaction"]}
         )
         charge = intent.latest_charge
         txn = charge.balance_transaction
-        card = (charge.payment_method_details or {}).get("card") or {}
-        details = session.customer_details
+        # Stripe SDK objects are not dicts: read with attributes, tolerate absent ones.
+        card = getattr(getattr(charge, "payment_method_details", None), "card", None)
+        details = getattr(session, "customer_details", None)
+        billing = getattr(charge, "billing_details", None)
         return PaymentDetails(
             session_id=session.id,
             payment_intent_id=intent.id,
-            customer_name=(details.name if details else None) or charge.billing_details.name,
-            customer_email=details.email if details else None,
-            card_brand=card.get("brand"),
-            card_last4=card.get("last4"),
+            customer_name=getattr(details, "name", None) or getattr(billing, "name", None),
+            customer_email=getattr(details, "email", None),
+            card_brand=getattr(card, "brand", None),
+            card_last4=getattr(card, "last4", None),
             currency=txn.currency,
             gross=txn.amount,
             fee=txn.fee,

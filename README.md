@@ -34,5 +34,8 @@ Run `make seed` **before** `make dev`: DuckDB allows one writing process at a ti
 
 ## Tests
 
+`make e2e` drives a real browser through Subscribe, Stripe Checkout (test card) and the success page.
+It needs `make dev` running, and creates a real payment in your sandbox each run.
+
 `make test` runs the Python API tests (webhook signature, replayed events, ignored event
 types, fee and net mapping, checkout) and the web money-formatting tests.
