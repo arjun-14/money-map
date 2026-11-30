@@ -2,7 +2,7 @@ import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 const NAV = [
-  { label: "Your first dollar", href: "/", active: true },
+  { label: "Your first dollar", href: "/pricing", active: true },
   { label: "Time machine" },
   { label: "Upgrades" },
   { label: "Where money goes" },

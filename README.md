@@ -5,7 +5,7 @@ Learning tool and portfolio prototype. A new SaaS founder runs a pretend SaaS
 All data comes from a Stripe sandbox; no real money moves. Money Map is not Stripe
 material and is not affiliated with Stripe.
 
-Plan: [PLAN.md](PLAN.md). Slice 1 (first dollar) is built.
+Plan: [PLAN.md](PLAN.md). Slice 1 (first dollar) is built; Slice 2 (pricing page, public link) is in progress.
 
 ## Run it
 
@@ -17,14 +17,17 @@ Plan: [PLAN.md](PLAN.md). Slice 1 (first dollar) is built.
      **Customers, Subscriptions, Invoices, Charges, PaymentIntents, Balance transaction sources**.
    - `STRIPE_WEBHOOK_SECRET`: output of `stripe listen --print-secret`.
 3. `uv sync && npm --prefix web install`
-4. `make seed` creates the SafePlate product and $9/month price (safe to re-run).
+4. `make seed` creates the SafePlate product with its $9/month and $90/year prices in Stripe (safe to re-run).
 5. `make dev`, then open http://localhost:3000 and pay with `4242 4242 4242 4242`.
 
-Run `make seed` **before** `make dev`: DuckDB allows one writing process at a time.
+Plans are read live from Stripe, so changing prices in the Dashboard shows up on `/pricing` within seconds.
+Your API key also needs **Products: Read** and **Prices: Read** for that.
+
+To put it on the internet (Vercel for the web app, Render for the API, plus a Stripe webhook endpoint), follow [docs/deploy.md](docs/deploy.md).
 
 ## How the first payment flows
 
-1. **Subscribe** calls `POST /api/checkout`; FastAPI creates a Checkout Session and returns its URL.
+1. **Subscribe** on `/pricing` calls `POST /api/checkout` with a `price_id`; FastAPI checks it is one of SafePlate's plans, creates a Checkout Session and returns its URL.
 2. The customer pays on Stripe's hosted page and returns to `/success?session_id=...`.
 3. Stripe sends `checkout.session.completed` to `/webhooks/stripe`. The API verifies the
    signature on the raw body, skips events it has already seen, re-fetches the payment from

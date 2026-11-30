@@ -6,7 +6,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from api.gateway import PaymentDetails
+from api.gateway import PaymentDetails, PaymentNotFound, Plan, PlanCatalog, ProductNotSeeded
 from api.main import create_app
 
 WEBHOOK_SECRET = "whsec_test_secret"
@@ -18,6 +18,20 @@ class FakeStripe:
     def __init__(self):
         self.payments: dict[str, PaymentDetails] = {}
         self.checkouts: list[dict] = []
+        # Yearly listed first on purpose: the API, not Stripe's ordering, decides display order.
+        self.catalog = PlanCatalog(
+            product_name="SafePlate Pro",
+            product_description="Allergen classifier for restaurant menus.",
+            plans=[
+                Plan(price_id="price_year_9000", interval="year", amount=9000, currency="usd"),
+                Plan(price_id="price_month_900", interval="month", amount=900, currency="usd"),
+            ],
+        )
+
+    def list_plans(self) -> PlanCatalog:
+        if self.catalog is None:
+            raise ProductNotSeeded()
+        return self.catalog
 
     def create_checkout_session(self, price_id: str, success_url: str, cancel_url: str) -> str:
         self.checkouts.append(
@@ -26,7 +40,10 @@ class FakeStripe:
         return "https://checkout.stripe.test/c/pay/cs_test_abc"
 
     def get_payment_details(self, session_id: str) -> PaymentDetails:
-        return self.payments[session_id]
+        try:
+            return self.payments[session_id]
+        except KeyError:
+            raise PaymentNotFound(session_id)
 
 
 def sign(payload: bytes, secret: str = WEBHOOK_SECRET, timestamp: int | None = None) -> str:

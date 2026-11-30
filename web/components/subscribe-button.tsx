@@ -4,14 +4,26 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 
-export function SubscribeButton() {
+export function SubscribeButton({
+  priceId,
+  label,
+  highlighted = false,
+}: {
+  priceId: string;
+  label: string;
+  highlighted?: boolean;
+}) {
   const [state, setState] = useState<"idle" | "loading" | "error">("idle");
   const [message, setMessage] = useState("");
 
   async function subscribe() {
     setState("loading");
     try {
-      const res = await fetch("/api/checkout", { method: "POST" });
+      const res = await fetch("/api/checkout", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ price_id: priceId }),
+      });
       const body = await res.json();
       if (!res.ok) throw new Error(body.detail ?? "Could not start checkout");
       window.location.assign(body.url);
@@ -22,16 +34,17 @@ export function SubscribeButton() {
   }
 
   return (
-    <div className="mt-6">
+    <div>
       <Button
         onClick={subscribe}
         disabled={state === "loading"}
-        className="h-auto rounded-xl px-[18px] py-3 text-sm font-semibold"
+        variant={highlighted ? "default" : "outline"}
+        className="h-auto w-full rounded-xl px-[18px] py-3 text-sm font-semibold"
       >
-        {state === "loading" ? "Opening Checkout…" : "Subscribe to SafePlate"}
+        {state === "loading" ? "Opening Checkout…" : label}
       </Button>
       {state === "error" && (
-        <p role="alert" className="mt-3 inline-block rounded-lg bg-failure-bg px-3 py-2 text-[13px] font-semibold text-failure">
+        <p role="alert" className="mt-3 rounded-lg bg-failure-bg px-3 py-2 text-[13px] font-semibold text-failure">
           {message}
         </p>
       )}

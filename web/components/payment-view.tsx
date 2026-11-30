@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { WhatStripeIsDoing } from "@/components/what-stripe-is-doing";
 import { formatMoney, keepRate } from "@/lib/money";
 import { shortDate, shortDateUtc, type Payment } from "@/lib/payment";
+import { everyInterval } from "@/lib/plans";
 
 type State =
   | { kind: "waiting" }
@@ -151,7 +152,7 @@ export function PaymentView({ sessionId }: { sessionId: string | null }) {
           <WhatStripeIsDoing
             items={[
               { name: "Product", text: "SafePlate Pro is what you sell." },
-              { name: "Price", text: `${money(p.gross)} every month is how it is sold.` },
+              { name: "Price", text: `${money(p.gross)} ${everyInterval(p.interval ?? "month")} is how it is sold.` },
               { name: "Checkout Session", text: `collected ${name === "A customer" ? "the" : `${name}'s`} card on a page Stripe hosts.` },
               { name: "Balance Transaction", text: `is the ledger entry that records the ${money(p.gross)}, the ${money(p.fee)} fee and the ${money(p.net)} you keep.` },
             ]}

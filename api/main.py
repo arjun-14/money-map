@@ -2,28 +2,62 @@ from dataclasses import asdict
 
 import stripe as stripe_lib
 from fastapi import FastAPI, HTTPException, Request
+from pydantic import BaseModel
 
 from api.db import connect
+from api.gateway import PaymentNotFound, ProductNotSeeded
+
+
+class CheckoutRequest(BaseModel):
+    price_id: str
 
 
 def create_app(stripe, db_path: str, webhook_secret: str, web_url: str) -> FastAPI:
     app = FastAPI(title="Money Map API")
     con = connect(db_path)
 
-    @app.post("/checkout")
-    def checkout():
-        row = con.execute(
-            "SELECT price_id FROM prices ORDER BY created_at DESC LIMIT 1"
-        ).fetchone()
-        if row is None:
+    def save_payment(p) -> None:
+        values = asdict(p)
+        columns = ", ".join(values)
+        placeholders = ", ".join("?" for _ in values)
+        con.execute(
+            f"INSERT OR REPLACE INTO payments ({columns}) VALUES ({placeholders})",
+            list(values.values()),
+        )
+
+    def load_plans():
+        try:
+            return stripe.list_plans()
+        except ProductNotSeeded:
             raise HTTPException(
-                status_code=503, detail="No price found. Run `make seed` first."
+                status_code=503, detail="No SafePlate product in Stripe. Run `make seed` first."
             )
-        (price_id,) = row
+
+    @app.get("/health")
+    def health():
+        return {"ok": True}
+
+    @app.get("/plans")
+    def plans():
+        catalog = load_plans()
+        order = {"month": 0, "year": 1}
+        ordered = sorted(catalog.plans, key=lambda p: order.get(p.interval, 99))
+        return {
+            "product": {
+                "name": catalog.product_name,
+                "description": catalog.product_description,
+            },
+            "plans": [asdict(p) for p in ordered],
+        }
+
+    @app.post("/checkout")
+    def checkout(body: CheckoutRequest):
+        if body.price_id not in {p.price_id for p in load_plans().plans}:
+            raise HTTPException(status_code=400, detail="Not a SafePlate plan.")
         url = stripe.create_checkout_session(
-            price_id=price_id,
+            price_id=body.price_id,
             success_url=f"{web_url}/success?session_id={{CHECKOUT_SESSION_ID}}",
-            cancel_url=f"{web_url}/",
+            cancel_url=f"{web_url}/pricing",
         )
         return {"url": url}
 
@@ -47,10 +81,7 @@ def create_app(stripe, db_path: str, webhook_secret: str, web_url: str) -> FastA
             return {"received": True, "handled": False}
         session_id = event["data"]["object"]["id"]
         p = stripe.get_payment_details(session_id)
-        con.execute(
-            "INSERT OR REPLACE INTO payments VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-            list(asdict(p).values()),
-        )
+        save_payment(p)
         con.execute(
             "INSERT INTO stripe_events (event_id, type) VALUES (?, ?)",
             [event["id"], event["type"]],
@@ -63,7 +94,15 @@ def create_app(stripe, db_path: str, webhook_secret: str, web_url: str) -> FastA
             "SELECT * FROM payments WHERE session_id = ?", [session_id]
         ).fetchone()
         if row is None:
-            raise HTTPException(status_code=404, detail="Payment not found")
+            # Not saved yet (webhook still on its way, or the host's disk was wiped):
+            # ask Stripe, which is the source of truth, and keep the answer.
+            try:
+                save_payment(stripe.get_payment_details(session_id))
+            except PaymentNotFound:
+                raise HTTPException(status_code=404, detail="Payment not found")
+            row = con.execute(
+                "SELECT * FROM payments WHERE session_id = ?", [session_id]
+            ).fetchone()
         cols = [d[0] for d in con.description]
         return dict(zip(cols, row))
 

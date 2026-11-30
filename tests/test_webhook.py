@@ -12,6 +12,7 @@ FIRST_PAYMENT = PaymentDetails(
     card_brand="visa",
     card_last4="4242",
     currency="usd",
+    interval="month",
     gross=900,
     fee=56,
     net=844,
@@ -29,16 +30,21 @@ def test_completed_checkout_makes_payment_readable(client, stripe_fake):
     payment = client.get("/payments/by-session/cs_test_1").json()
     assert (payment["gross"], payment["fee"], payment["net"]) == (900, 56, 844)
     assert payment["currency"] == "usd"
+    assert payment["interval"] == "month"
 
 
-def test_webhook_with_wrong_signature_is_rejected_and_saves_nothing(client, stripe_fake):
+def test_forged_webhook_is_rejected_and_leaves_no_trace_so_the_real_event_still_counts(
+    client, stripe_fake
+):
     stripe_fake.payments["cs_test_1"] = FIRST_PAYMENT
-    body = completed_event("evt_forged", "cs_test_1")
+    body = completed_event("evt_1", "cs_test_1")
 
-    response = deliver(client, body, signature=sign(body, secret="whsec_not_ours"))
+    forged = deliver(client, body, signature=sign(body, secret="whsec_not_ours"))
+    real = deliver(client, body)
 
-    assert response.status_code == 400
-    assert client.get("/payments/by-session/cs_test_1").status_code == 404
+    assert forged.status_code == 400
+    # Had the forged request marked evt_1 as seen, the real delivery would be a "duplicate".
+    assert real.json() == {"received": True}
 
 
 def test_replayed_event_is_acknowledged_but_changes_nothing(client, stripe_fake):

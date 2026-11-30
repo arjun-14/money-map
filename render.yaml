@@ -1,0 +1,23 @@
+# Render Blueprint for the Money Map API (free plan).
+# The free plan sleeps after ~15 min idle and wipes local files on restart, so the API
+# re-reads any missing payment from Stripe (see GET /payments/by-session/{id}).
+services:
+  - type: web
+    name: money-map-api
+    runtime: python
+    plan: free
+    buildCommand: pip install uv && uv sync --frozen --no-dev
+    startCommand: uv run --no-dev uvicorn api.server:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.5"
+      - key: DB_PATH
+        value: /tmp/moneymap.duckdb
+      # Set these in the Render dashboard (sync: false keeps them out of the repo).
+      - key: STRIPE_API_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: WEB_URL
+        sync: false

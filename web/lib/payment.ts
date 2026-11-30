@@ -4,6 +4,7 @@ export type Payment = {
   card_brand: string | null;
   card_last4: string | null;
   currency: string;
+  interval: "month" | "year" | null;
   gross: number;
   fee: number;
   net: number;

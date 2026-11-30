@@ -1,19 +1,17 @@
-"""Create the SafePlate product and $9/month price in the Stripe sandbox.
+"""Create the SafePlate product with its monthly ($9) and yearly ($90) prices in the Stripe sandbox.
 
-Safe to re-run: it looks for an existing product tagged metadata.app=safeplate first.
-Uses SEED_STRIPE_API_KEY (a restricted key with Products + Prices write only).
+Safe to re-run: it reuses an existing product tagged metadata.app=safeplate and any matching price.
+The app reads plans straight from Stripe, so nothing is saved locally.
+Uses SEED_STRIPE_API_KEY (a restricted key with Products + Prices write).
 """
 
 import os
-import sys
 
 import stripe
 from dotenv import load_dotenv
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from api.catalog import save_price  # noqa: E402
-
-PRICE_CENTS = 900
+# Yearly = 10 x monthly, i.e. "2 months free". Money is integer cents.
+PLANS = [("month", 900), ("year", 9000)]
 
 
 def main() -> None:
@@ -31,27 +29,27 @@ def main() -> None:
             "metadata": {"app": "safeplate"},
         }
     )
+    print(f"product {product.id}")
 
-    prices = client.v1.prices.list(params={"product": product.id, "active": True, "limit": 10})
-    price = next(
-        (
-            p for p in prices.data
-            if p.unit_amount == PRICE_CENTS and p.currency == "usd"
-            and p.recurring and p.recurring.interval == "month"
-        ),
-        None,
-    ) or client.v1.prices.create(
-        params={
-            "product": product.id,
-            "unit_amount": PRICE_CENTS,
-            "currency": "usd",
-            "recurring": {"interval": "month"},
-            "metadata": {"app": "safeplate"},
-        }
-    )
-
-    save_price(os.environ.get("DB_PATH", "data/moneymap.duckdb"), product.id, price.id)
-    print(f"product {product.id}\nprice   {price.id}  ($9.00 / month)")
+    existing = client.v1.prices.list(params={"product": product.id, "active": True, "limit": 100})
+    for interval, cents in PLANS:
+        price = next(
+            (
+                p for p in existing.data
+                if p.unit_amount == cents and p.currency == "usd"
+                and p.recurring and p.recurring.interval == interval
+            ),
+            None,
+        ) or client.v1.prices.create(
+            params={
+                "product": product.id,
+                "unit_amount": cents,
+                "currency": "usd",
+                "recurring": {"interval": interval},
+                "metadata": {"app": "safeplate"},
+            }
+        )
+        print(f"price   {price.id}  (${cents / 100:.2f} / {interval})")
 
 
 if __name__ == "__main__":
