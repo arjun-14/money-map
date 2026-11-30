@@ -76,10 +76,6 @@ export default function Welcome() {
             </span>
           </div>
         </div>
-
-        <p className="text-center text-[13px] leading-relaxed text-muted-foreground">
-          A learning tool built by a new Stripe user. Not affiliated with Stripe. No real money moves.
-        </p>
       </div>
     </div>
   );

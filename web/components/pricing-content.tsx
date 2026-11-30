@@ -1,5 +1,4 @@
 import { SubscribeButton } from "@/components/subscribe-button";
-import { WhatStripeIsDoing } from "@/components/what-stripe-is-doing";
 import { getPlans } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
 import { perInterval, yearlySavings, type Plan } from "@/lib/plans";
@@ -71,12 +70,6 @@ export async function PricingContent() {
       <div>
         <div className="text-[13px] font-semibold text-muted-foreground">SafePlate · your first dollar</div>
         <h1 className="mt-1.5 text-[32px] font-extrabold tracking-[-0.03em]">Choose a plan</h1>
-        {catalog.product.description && (
-          <p className="mt-2 max-w-xl text-sm text-body">
-            {catalog.product.name}: {catalog.product.description} Pick a plan and pay with a Stripe test card to follow
-            your first dollar.
-          </p>
-        )}
       </div>
 
       <div className="flex flex-wrap gap-5">
@@ -108,20 +101,6 @@ export async function PricingContent() {
           </PlanCard>
         )}
       </div>
-
-      <WhatStripeIsDoing
-        items={[
-          { name: "Product", text: `${catalog.product.name} is the one thing you sell.` },
-          {
-            name: "Price",
-            text: "is how it is sold. Monthly and yearly are two Prices on the same Product. A Price cannot be edited, so changing $9 means adding a new Price and archiving the old one.",
-          },
-          {
-            name: "Webhook endpoint",
-            text: "is a web address Stripe calls when a payment succeeds. Each endpoint has its own signing secret, which is how we know the call is really from Stripe.",
-          },
-        ]}
-      />
     </>
   );
 }
