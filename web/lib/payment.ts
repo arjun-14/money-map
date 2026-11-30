@@ -17,3 +17,12 @@ export function shortDate(unixSeconds: number): string {
     day: "numeric",
   });
 }
+
+/** Stripe's available_on is midnight UTC, so show its UTC day, not the viewer's local day. */
+export function shortDateUtc(unixSeconds: number): string {
+  return new Date(unixSeconds * 1000).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+}

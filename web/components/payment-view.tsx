@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 import { WhatStripeIsDoing } from "@/components/what-stripe-is-doing";
 import { formatMoney, keepRate } from "@/lib/money";
-import { shortDate, type Payment } from "@/lib/payment";
+import { shortDate, shortDateUtc, type Payment } from "@/lib/payment";
 
 type State =
   | { kind: "waiting" }
@@ -127,14 +127,14 @@ export function PaymentView({ sessionId }: { sessionId: string | null }) {
             <Step
               dot="var(--dot-neutral)"
               title="Waits in your Stripe balance"
-              sub={`Available on ${shortDate(p.available_on)}`}
+              sub={`Available on ${shortDateUtc(p.available_on)}`}
               amount={money(p.net)}
             />
             <Step
               last
               dot="var(--dot-end)"
               title="Lands in your bank"
-              sub={`Payout expected from ${shortDate(p.available_on)}`}
+              sub={`Payout expected from ${shortDateUtc(p.available_on)}`}
               amount={money(p.net)}
               amountClass="text-[22px] font-medium"
               titleClass="font-bold"

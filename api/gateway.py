@@ -26,11 +26,12 @@ class PaymentDetails:
 class StripeGateway:
     """The only code that talks to Stripe's API. Tests replace it with a fake."""
 
-    def __init__(self, api_key: str):
-        import stripe
+    def __init__(self, api_key: str | None = None, client=None):
+        if client is None:
+            import stripe
 
-        self._stripe = stripe
-        self._client = stripe.StripeClient(api_key)
+            client = stripe.StripeClient(api_key)
+        self._client = client
 
     def create_checkout_session(self, price_id: str, success_url: str, cancel_url: str) -> str:
         session = self._client.v1.checkout.sessions.create(
