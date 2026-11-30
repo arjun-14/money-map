@@ -1,0 +1,19 @@
+export type Payment = {
+  session_id: string;
+  customer_name: string | null;
+  card_brand: string | null;
+  card_last4: string | null;
+  currency: string;
+  gross: number;
+  fee: number;
+  net: number;
+  paid_at: number; // unix seconds
+  available_on: number; // unix seconds
+};
+
+export function shortDate(unixSeconds: number): string {
+  return new Date(unixSeconds * 1000).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+  });
+}

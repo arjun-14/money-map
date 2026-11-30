@@ -1,0 +1,120 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* One set of tokens; the .dark class swaps the values. Components never branch on mode. */
+:root {
+  --background: #f6f7f9;
+  --card: #ffffff;
+  --border: #e5e7eb;
+  --foreground: #0f172a;
+  --muted-foreground: #64748b;
+  --body: #334155;
+  --accent-text: #4f46e5; /* indigo text/links, DM Mono object names */
+  --accent-tint: #eef2ff; /* active nav background */
+  --accent-tint-text: #4f46e5;
+  --primary: #4f46e5; /* buttons */
+  --primary-foreground: #ffffff;
+  --key-card: #0f172a; /* the one dark card per screen */
+  --key-card-foreground: #f8fafc;
+  --key-card-muted: #cbd5e1;
+  --fee: #f97316;
+  --fee-text: #c2410c;
+  --success: #047857;
+  --success-bg: #ecfdf5;
+  --failure: #b91c1c;
+  --failure-bg: #fef2f2;
+  --subtle-bg: #f8fafc;
+  --timeline-line: #e2e8f0;
+  --dot-neutral: #94a3b8;
+  --dot-end: #0f172a;
+  --logo-route: #4f46e5;
+  --logo-dot: #0f172a;
+  --logo-coin: #4f46e5;
+  --logo-coin-center: #ffffff;
+  --radius: 1.25rem;
+}
+
+.dark {
+  --background: #0b0f19;
+  --card: #151b2b;
+  --border: #232b3e;
+  --foreground: #e7eaf3;
+  --muted-foreground: #94a3b8;
+  --body: #cbd5e1;
+  --accent-text: #818cf8;
+  --accent-tint: #1e2340;
+  --accent-tint-text: #a5b4fc;
+  --primary: #818cf8;
+  --primary-foreground: #0f172a; /* dark text on the light-indigo button */
+  --key-card: #4338ca;
+  --key-card-foreground: #ffffff;
+  --key-card-muted: #e0e7ff;
+  --fee: #fdba74;
+  --fee-text: #fdba74;
+  --success: #6ee7b7;
+  --success-bg: #0f2a22;
+  --failure: #fca5a5;
+  --failure-bg: #2a1215;
+  --subtle-bg: #0f1524;
+  --timeline-line: #232b3e;
+  --dot-neutral: #94a3b8;
+  --dot-end: #e7eaf3;
+  --logo-route: #a5b4fc;
+  --logo-dot: #ffffff;
+  --logo-coin: #a5b4fc;
+  --logo-coin-center: #151b2b;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--card);
+  --color-popover-foreground: var(--foreground);
+  --color-border: var(--border);
+  --color-input: var(--border);
+  --color-ring: var(--primary);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--accent-tint);
+  --color-secondary-foreground: var(--accent-tint-text);
+  --color-muted: var(--subtle-bg);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent-tint);
+  --color-accent-foreground: var(--accent-tint-text);
+  --color-destructive: var(--failure);
+
+  --color-body: var(--body);
+  --color-accent-text: var(--accent-text);
+  --color-accent-tint: var(--accent-tint);
+  --color-accent-tint-text: var(--accent-tint-text);
+  --color-key-card: var(--key-card);
+  --color-key-card-foreground: var(--key-card-foreground);
+  --color-key-card-muted: var(--key-card-muted);
+  --color-fee: var(--fee);
+  --color-fee-text: var(--fee-text);
+  --color-success: var(--success);
+  --color-success-bg: var(--success-bg);
+  --color-failure: var(--failure);
+  --color-failure-bg: var(--failure-bg);
+  --color-subtle: var(--subtle-bg);
+  --color-timeline: var(--timeline-line);
+  --color-dot-neutral: var(--dot-neutral);
+  --color-dot-end: var(--dot-end);
+
+  --font-sans: var(--font-manrope), system-ui, sans-serif;
+  --font-mono: var(--font-dm-mono), ui-monospace, monospace;
+  --radius-card: 1.25rem;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground font-sans;
+  }
+}
