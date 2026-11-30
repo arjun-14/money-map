@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Money Map, create your own app</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;family=DM+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F6F7F9}
+a{color:#475569;text-decoration:none}a:hover{color:#0F172A}
+input[type=range]{accent-color:#4F46E5}
+</style>
+</helmet>
+<div style="min-height: 960px; background: #F6F7F9; color: #0F172A; font-family: Manrope, system-ui, sans-serif; padding: 40px 32px 56px; box-sizing: border-box">
+<div style="max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px">
+
+<header style="display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap">
+<div style="display: flex; align-items: center; gap: 10px">
+<svg width="32" height="32" viewBox="0 0 64 64" aria-hidden="true"><path d="M10 50 L10 16 L32 38 L54 16 L54 50" stroke="#4F46E5" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="10" cy="50" r="6" fill="#0F172A"/><circle cx="54" cy="50" r="8" fill="#4F46E5"/><circle cx="54" cy="50" r="3" fill="#FFFFFF"/></svg>
+<span style="font-weight: 800; font-size: 19px; letter-spacing: -0.02em">Money Map</span>
+</div>
+<a href="Welcome.dc.html" style="font-size: 14px; font-weight: 600">← Back</a>
+</header>
+
+<div>
+<div style="font-size: 13px; color: #64748B; font-weight: 600">Step 1 of 1</div>
+<h1 style="margin: 6px 0 0; font-size: 32px; font-weight: 800; letter-spacing: -0.03em">Create your own app</h1>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
+
+<section style="flex: 1 1 420px; min-width: 0; background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 20px; padding: 28px; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<label for="appname" style="font-weight: 700; font-size: 14px">App name</label>
+<input id="appname" type="text" value="{{name}}" onChange="{{onName}}" maxlength="24" style="font: inherit; font-size: 16px; padding: 13px 14px; border: 1px solid #CBD5E1; border-radius: 12px; color: #0F172A; background: #FFFFFF">
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; align-items: baseline">
+<label for="mprice" style="font-weight: 700; font-size: 14px">Monthly price</label>
+<span style="font-family: 'DM Mono', monospace; font-size: 22px; color: {{color}}">{{priceLabel}}</span>
+</div>
+<input id="mprice" type="range" min="3" max="30" step="1" value="{{price}}" onChange="{{onPrice}}" style="width: 100%; height: 28px">
+</div>
+
+<label style="display: flex; align-items: center; gap: 12px; font-size: 15px; cursor: pointer">
+<input type="checkbox" checked="{{yearly}}" onChange="{{onYearly}}" style="width: 20px; height: 20px; accent-color: #4F46E5">
+<span>Also offer a yearly plan <span style="color: #64748B">(2 months free)</span></span>
+</label>
+
+<button style="font: inherit; font-size: 15px; font-weight: 700; color: #FFFFFF; background: {{color}}; border: 0; border-radius: 12px; padding: 15px 20px">Create {{name}} in the sandbox</button>
+<div style="font-size: 12px; color: #64748B; margin-top: -12px">Only you can see it. It's deleted after 24 hours.</div>
+</section>
+
+<section style="flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+<div style="font-size: 13px; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.06em">Live preview</div>
+<div style="background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 20px; padding: 24px; display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; align-items: center; gap: 12px">
+<div style="width: 44px; height: 44px; border-radius: 12px; background: {{color}}; color: #FFFFFF; font-weight: 800; font-size: 20px; display: flex; align-items: center; justify-content: center">{{initial}}</div>
+<div><div style="font-weight: 800; font-size: 18px">{{name}}</div><div style="font-size: 13px; color: #64748B">Pricing page</div></div>
+</div>
+<div style="display: flex; gap: 12px; flex-wrap: wrap">
+<div style="flex: 1 1 140px; border: 2px solid {{color}}; border-radius: 14px; padding: 16px">
+<div style="font-size: 13px; font-weight: 700">Pro monthly</div>
+<div style="font-family: 'DM Mono', monospace; font-size: 26px; margin-top: 6px">{{priceLabel}}<span style="font-size: 13px; color: #64748B"> /mo</span></div>
+</div>
+<sc-if value="{{yearly}}" hint-placeholder-val="{{ true }}">
+<div style="flex: 1 1 140px; border: 1px solid #E5E7EB; border-radius: 14px; padding: 16px">
+<div style="font-size: 13px; font-weight: 700">Pro yearly</div>
+<div style="font-family: 'DM Mono', monospace; font-size: 26px; margin-top: 6px">{{yearLabel}}<span style="font-size: 13px; color: #64748B"> /yr</span></div>
+</div>
+</sc-if>
+</div>
+</div>
+
+<div style="background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 20px; padding: 22px; font-size: 14px; line-height: 1.6; color: #334155">
+<div style="font-weight: 700; color: #0F172A; margin-bottom: 10px">What Stripe is doing</div>
+<div style="display: flex; flex-direction: column; gap: 8px; font-family: 'DM Mono', monospace; font-size: 13px">
+<div><span style="color: #4F46E5">Product</span> "{{name}}"</div>
+<div><span style="color: #4F46E5">Price</span> {{priceLabel}} every month</div>
+<sc-if value="{{yearly}}" hint-placeholder-val="{{ true }}"><div><span style="color: #4F46E5">Price</span> {{yearLabel}} every year</div></sc-if>
+<div style="color: #64748B">metadata.session = "mm_7f3a"</div>
+</div>
+<div style="margin-top: 10px">A Product is what you sell; each Price is one way to pay for it. The session tag keeps your data separate from other visitors.</div>
+</div>
+</section>
+
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":960}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const name = st.name != null && st.name.trim() !== '' ? st.name : 'TaskTide';
+    const price = st.price != null ? st.price : 12;
+    const yearly = st.yearly != null ? st.yearly : true;
+    const color = '#4F46E5';
+    return {
+      name,
+      initial: name.trim().charAt(0).toUpperCase(),
+      price,
+      priceLabel: '$' + price,
+      yearLabel: '$' + (price * 10),
+      yearly,
+      color,
+      onName: (e) => this.setState({ name: e.target.value }),
+      onPrice: (e) => this.setState({ price: Number(e.target.value) }),
+      onYearly: (e) => this.setState({ yearly: e.target.checked })
+    };
+  }
+}
+</script>
+</body>
+</html>
