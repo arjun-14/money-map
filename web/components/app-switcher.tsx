@@ -41,9 +41,5 @@ export function AppSwitcher() {
       </div>
     );
   }
-  return (
-    <Link href="/create" className={`${linkClass} px-1`} data-testid="app-switcher">
-      Create your own app →
-    </Link>
-  );
+  return null;
 }
