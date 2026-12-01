@@ -17,7 +17,7 @@ The pretend SaaS is **SafePlate**, an allergen classifier built at TIDALHACK:26.
 - We can stop after any slice and still have a demo.
 - Before a slice is called done, its flow runs in a real browser (`make e2e`, Playwright against a real sandbox payment), and any fee or net shown is compared with `stripe balance_transactions retrieve`. From slice 2 on, the same test also runs against the deployed site.
 
-**Status:** slices 1 to 4 are done and deployed (slices 3 and 4 on 2026-12-01). Slice 5 is done and checked locally; not deployed yet.
+**Status:** slices 1 to 4 are done and deployed (slices 3 and 4 on 2026-12-01). Slice 5 is done and checked locally; pushed for deploy, live check pending.
 
 ## Stack
 
@@ -151,7 +151,7 @@ Notes:
 - Tests: 11 new Python tests (fake gateway and real-shaped Stripe objects), 8 new frontend unit tests, 1 new Playwright test against the real sandbox (about 20 seconds). `make e2e` for the older time machine tests was not rerun.
 - Deployed on 2026-12-01 (with slice 3). The upgrades Playwright test passed against the live site (18 seconds): preview $81.59, invoice $81.59.
 
-## Slice 5 (days 7 to 8): Where the money goes (done locally, not deployed)
+## Slice 5 (days 7 to 8): Where the money goes (done locally, deploy pending)
 
 Design: `design/MoneyFlow.dc.html`.
 
@@ -172,6 +172,10 @@ Notes:
 - Real shapes (probed): a refund is a $0 fee row, Stripe keeps the fee of the original charge; a lost dispute is amount -$9.00 with a $15.00 fee, net -$24.00 (reporting_category `dispute`).
 - Months are UTC, so a payment made the evening of Nov 30 local time lands in December.
 - A payout is the balance transaction that takes its amount out of the balance (category `payout`), not a bundle traced back to charges. Probed: Stripe refuses `balance_transactions list --payout` for manual payouts ("can only be filtered on automatic transfers, not manual"), so an earlier design that asked for each payout's transactions would have failed the whole ingest. "Paid out" for a month is the payouts made in that month, so a December payout of November's money shows in December. "Still in your Stripe balance" is net minus paid out, and the months add up to the Stripe balance.
+- Screen, as built: Sankey (bands and labels), month picker with its own chevron, a step list (Charges, Stripe fees, Refunds, Disputes, Payout, Still in your Stripe balance) where View opens the transactions 8 at a time with Previous and Next and the total of all of them. No "adds up" line and no "What Stripe is doing" card, at the owner's request; a red warning shows only if the screen's own totals disagree. If the months cannot be read, the page shows the error and Try again, never the empty-state card.
+- Dates: a charge is dated by when it was made in real time (UTC), not by the test clock. Time machine renewals ("Subscription update" in Stripe's description; "Subscription creation" is the first invoice) are therefore dated the day you pressed Play, so a month mixes real payments with simulated renewals.
+- Dev gotcha: a long-running `next dev` can keep a stale stylesheet and draw new Tailwind colours black. Delete `web/.next` and restart.
+- Deploy needs: the Render key must have Balance transaction sources read and Payouts read (the local key does). The API rebuilds DuckDB from Stripe in a background thread at startup; with dbt in the process, watch the free plan's 512 MB memory.
 - Not done: wiring the time machine's refunds ($0.00) to real amounts. That needs a refund concept inside scenario runs, so it is its own change.
 - Seed: `scripts/seed_flow.py` (5 charges, 1 refunded, 1 disputed, 1 payout), idempotent by seed name in metadata. The seed key needs PaymentIntents, Refunds and Payouts write. The sandbox objects were created with the Stripe CLI because the seed key lacked PaymentIntents read; the payout used the seed's metadata and idempotency key. Once the key is widened, `make seed` finds everything and changes nothing.
 - Tests: 26 new Python tests (ingest, flow API, gateway shapes, seed, dbt checks), 17 new frontend unit tests, 2 new Playwright tests (about 15 seconds). A DuckDB file left open keeps worker threads alive, so the test `client` fixture now closes its connection; without that the full suite ran out of threads at about 65 tests.
