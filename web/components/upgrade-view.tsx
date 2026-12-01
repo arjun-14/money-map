@@ -147,24 +147,6 @@ export function UpgradeView() {
         <h1 className="mt-1.5 text-[32px] font-extrabold tracking-[-0.03em]">What happens when a customer changes plans mid month?</h1>
       </div>
 
-      <div role="group" aria-label="Change type" className="inline-flex self-start rounded-xl bg-subtle p-1">
-        <button
-          type="button"
-          aria-pressed="true"
-          className="min-h-10 rounded-[9px] bg-card px-4 py-2.5 text-sm font-bold text-accent-text shadow-sm"
-        >
-          Upgrade to yearly
-        </button>
-        <button
-          type="button"
-          disabled
-          title="Coming in a later slice"
-          className="min-h-10 cursor-not-allowed rounded-[9px] px-4 py-2.5 text-sm font-bold text-muted-foreground"
-        >
-          Add a seat · soon
-        </button>
-      </div>
-
       {error && (
         <p role="alert" className="rounded-lg bg-failure-bg px-3 py-2 text-[13px] font-semibold text-failure">
           {error}

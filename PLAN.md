@@ -136,7 +136,7 @@ Build:
 - A day slider (Dec 2 to Dec 30) with a used/left days bar. Every slider position asks Stripe for an invoice preview of switching to yearly on that day; each line is Stripe's own description with its amount.
 - "Confirm upgrade in the sandbox" moves the clock to that day, switches the subscription to the yearly price, and shows the real invoice beside a match line ("the preview said $81.59 and Stripe charged $81.59"), with fee and net from the balance transaction.
 - No plain-English line explanations and no "What Stripe is doing" panel on this screen, at the owner's request; the concepts live in `docs/learning-log.md`.
-- Only "Upgrade to yearly" is built. The mockup's "Add a seat" tab shows as disabled ("soon"); a seat change (quantity 2, charge waits for the next invoice) is a later slice if wanted.
+- Only "Upgrade to yearly" is built. The mockup's "Upgrade / Add a seat" toggle is left out entirely (one option needs no toggle); a seat change (quantity 2, charge waits for the next invoice) is a later slice if wanted, and would bring the toggle back.
 
 Done when:
 - [x] Preview total matches the invoice Stripe creates. (Dec 14: preview $81.59, invoice $81.59, fee $2.67, net $78.92; `stripe invoices retrieve` and `balance_transactions list` agree. The e2e test checks it on screen.)
