@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { Suspense } from "react";
 
+import { CreateCard } from "@/components/create-card";
 import { ExploreLink } from "@/components/explore-link";
 import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -52,28 +52,7 @@ export default function Welcome() {
             </span>
           </ExploreLink>
 
-          <Link
-            href="/create"
-            className="card-interactive group flex min-w-0 flex-[1_1_380px] flex-col gap-4 rounded-[24px] border border-border bg-card p-[30px]"
-          >
-            <div className="flex items-center justify-between">
-              <div className="flex size-[52px] items-center justify-center rounded-[14px] bg-subtle">
-                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M12 5v14" />
-                  <path d="M5 12h14" />
-                </svg>
-              </div>
-            </div>
-            <div>
-              <div className="text-[22px] font-extrabold tracking-[-0.02em]">Create your own app</div>
-              <div className="mt-1.5 text-[15px] leading-relaxed text-body">
-                Name your idea and set a price. Money Map will create it in the sandbox and run every screen on it.
-              </div>
-            </div>
-            <span className="mt-1 self-start rounded-xl border border-border px-5 py-3 text-[15px] font-bold text-foreground transition group-hover:bg-subtle">
-              Build mine →
-            </span>
-          </Link>
+          <CreateCard />
         </div>
       </div>
     </div>

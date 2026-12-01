@@ -15,5 +15,6 @@ app = create_app(
     webhook_secret=os.environ["STRIPE_WEBHOOK_SECRET"],
     web_url=os.environ.get("WEB_URL", "http://localhost:3000"),
     refresh_on_start=True,
+    apps_per_day=int(os.environ.get("APPS_PER_DAY", "3")),
     cleanup_token=os.environ.get("CLEANUP_TOKEN"),  # without it the nightly cleanup door stays closed
 )

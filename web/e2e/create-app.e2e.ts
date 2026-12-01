@@ -35,7 +35,6 @@ test("the live preview follows the form before anything is created", async ({ pa
   await expect(preview).toContainText("$70"); // ten months: two are free
   await page.getByRole("checkbox", { name: /yearly plan/ }).click();
   await expect(preview).not.toContainText("Pro yearly");
-  await expect(page.getByTestId("session-tag")).toHaveText(/metadata\.session = "mm_\w{4}"/);
   // Nothing exists yet, so the browser holds no session.
   expect((await page.context().cookies()).some((c) => c.name === "mm_session")).toBe(false);
 });

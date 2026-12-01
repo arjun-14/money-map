@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
 
 import { forgetLastPayment } from "@/lib/last-payment";
@@ -16,7 +15,6 @@ import {
   previewFor,
   sessionCookie,
   sessionFromCookie,
-  shortSession,
 } from "@/lib/create-app";
 
 const MIN_PRICE = 5; // the same bounds as the pricing playground, which the API enforces for every app
@@ -91,9 +89,6 @@ export function CreateAppView() {
         <header className="flex flex-wrap items-center justify-between gap-4">
           <Logo size={32} wordmark />
           <div className="flex items-center gap-4">
-            <Link href="/" className="text-sm font-semibold text-body hover:text-foreground">
-              ← Back
-            </Link>
             <ThemeToggle />
           </div>
         </header>
@@ -207,30 +202,6 @@ export function CreateAppView() {
                     </div>
                   </div>
                 )}
-              </div>
-            </div>
-
-            <div className={`${cardClass} p-[22px] text-sm leading-relaxed text-body`}>
-              <div className="mb-2.5 font-bold text-foreground">What Stripe is doing</div>
-              <div className="flex flex-col gap-2 font-mono text-[13px]">
-                <div>
-                  <span className="text-accent-text">Product</span> &quot;{preview.name}&quot;
-                </div>
-                <div>
-                  <span className="text-accent-text">Price</span> {preview.monthLabel} every month
-                </div>
-                {preview.yearLabel && (
-                  <div>
-                    <span className="text-accent-text">Price</span> {preview.yearLabel} every year
-                  </div>
-                )}
-                <div className="text-muted-foreground" data-testid="session-tag">
-                  metadata.session = &quot;{session ? shortSession(session) : "mm_…"}&quot;
-                </div>
-              </div>
-              <div className="mt-2.5">
-                A Product is what you sell; each Price is one way to pay for it. The session tag keeps your data
-                separate from other visitors.
               </div>
             </div>
           </section>
