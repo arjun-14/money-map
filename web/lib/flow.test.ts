@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { flowAddsUp, flowRows, headline, monthLabel, sankeyBands, shortDate, type Flow } from "./flow";
+import { flowAddsUp, flowRows, headline, monthLabel, pageOf, sankeyBands, shortDate, type Flow } from "./flow";
 
 // The same November the API tests use: ten $9 charges, a refund, a dispute, and one payout.
 const november: Flow = {
@@ -121,5 +121,24 @@ describe("sankey bands", () => {
   it("draws nothing for a part that is zero, and nothing at all for an empty month", () => {
     expect(sankeyBands({ ...november, refunds: 0, disputes: 0 }, H, 8).map((b) => b.id)).toEqual(["keep", "fees"]);
     expect(sankeyBands(quiet, H, 8)).toEqual([]);
+  });
+});
+
+describe("paging a long list", () => {
+  const items = Array.from({ length: 21 }, (_, i) => i + 1);
+
+  it("shows one page at a time and says where you are", () => {
+    expect(pageOf(items, 0, 8)).toEqual({ items: [1, 2, 3, 4, 5, 6, 7, 8], page: 0, pages: 3, from: 1, to: 8 });
+    expect(pageOf(items, 2, 8)).toEqual({ items: [17, 18, 19, 20, 21], page: 2, pages: 3, from: 17, to: 21 });
+  });
+
+  it("stays on a real page when asked for one that does not exist", () => {
+    expect(pageOf(items, 9, 8).page).toBe(2);
+    expect(pageOf(items, -3, 8).page).toBe(0);
+  });
+
+  it("handles a list that fits on one page and an empty list", () => {
+    expect(pageOf([1, 2], 0, 8)).toEqual({ items: [1, 2], page: 0, pages: 1, from: 1, to: 2 });
+    expect(pageOf([], 0, 8)).toEqual({ items: [], page: 0, pages: 1, from: 0, to: 0 });
   });
 });

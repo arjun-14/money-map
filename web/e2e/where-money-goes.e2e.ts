@@ -71,10 +71,18 @@ test("every step matches Stripe's balance transactions to the cent, and each one
     await row.getByRole("button", { name: /^View / }).click();
     const detail = row.getByTestId("step-detail");
     await expect(detail).toBeVisible();
-    await expect(detail.getByTestId("transaction")).toHaveCount(want.count);
+    // Eight at a time: walk every page, and the rows seen add up to the step's amount.
     await expect(detail.getByTestId("step-total")).toHaveText(usd(want.amount));
-    const shown = await detail.getByTestId("transaction").locator("span.font-mono:last-child").allTextContents();
-    const cents = shown.map((t) => Math.round(parseFloat(t.replace("−", "-").replace(/[$,]/g, "")) * 100));
+    const cents: number[] = [];
+    for (;;) {
+      expect(await detail.getByTestId("transaction").count()).toBeLessThanOrEqual(8);
+      const shown = await detail.getByTestId("transaction").locator("span.font-mono:last-child").allTextContents();
+      cents.push(...shown.map((t) => Math.round(parseFloat(t.replace("−", "-").replace(/[$,]/g, "")) * 100)));
+      const next = detail.getByRole("button", { name: "Next" });
+      if ((await next.count()) === 0 || (await next.isDisabled())) break;
+      await next.click();
+    }
+    expect(cents.length).toBe(want.count);
     expect(cents.reduce((a, b) => a + b, 0)).toBe(want.amount);
     await row.getByRole("button", { name: /^Hide / }).click();
     await expect(detail).toHaveCount(0);

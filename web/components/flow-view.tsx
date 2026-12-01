@@ -1,5 +1,6 @@
 "use client";
 
+import { ChevronDown } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -8,6 +9,7 @@ import {
   flowRows,
   headline,
   monthLabel,
+  pageOf,
   sankeyBands,
   shortDate,
   type Band,
@@ -61,6 +63,7 @@ const BAR_H = 252;
 const TOP = 24;
 const GAP = 12; // space between the bars on the right
 const MIN_BAND = 8;
+const PAGE_SIZE = 8; // transactions shown at once
 
 function Sankey({ flow }: { flow: Flow }) {
   const bands = sankeyBands(flow, BAR_H, MIN_BAND);
@@ -114,10 +117,12 @@ function Sankey({ flow }: { flow: Flow }) {
 }
 
 function TransactionList({ step, currency, rows, total }: { step: StepId; currency: string; rows: FlowTransaction[]; total: number }) {
+  const [page, setPage] = useState(0);
+  const view = pageOf(rows, page, PAGE_SIZE);
   return (
     <div data-testid="step-detail" data-step={step} className="mb-2 mt-1 rounded-xl bg-subtle px-4 py-3">
       <ul className="divide-y divide-timeline">
-        {rows.map((t) => (
+        {view.items.map((t) => (
           <li key={`${t.txn_id}-${step}`} data-testid="transaction" className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-2 text-[13px]">
             <span className="w-14 shrink-0 text-muted-foreground">{shortDate(t.created)}</span>
             <span className="min-w-0 flex-1 truncate" title={t.description ?? undefined}>
@@ -128,12 +133,39 @@ function TransactionList({ step, currency, rows, total }: { step: StepId; curren
           </li>
         ))}
       </ul>
-      <div className="mt-2 flex justify-between border-t border-border pt-2 text-[13px] font-bold">
-        <span>
-          {rows.length} {rows.length === 1 ? "transaction adds" : "transactions add"} up to
-        </span>
-        <span className="font-mono" data-testid="step-total">
-          {formatMoney(total, currency)}
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-[13px]">
+        {view.pages > 1 ? (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setPage(view.page - 1)}
+              disabled={view.page === 0}
+              className="rounded-lg border border-border bg-card px-3 py-1 font-semibold disabled:opacity-40"
+            >
+              Previous
+            </button>
+            <span data-testid="page-range" className="text-muted-foreground">
+              {view.from} to {view.to} of {rows.length}
+            </span>
+            <button
+              type="button"
+              onClick={() => setPage(view.page + 1)}
+              disabled={view.page >= view.pages - 1}
+              className="rounded-lg border border-border bg-card px-3 py-1 font-semibold disabled:opacity-40"
+            >
+              Next
+            </button>
+          </div>
+        ) : (
+          <span className="text-muted-foreground">
+            {rows.length} {rows.length === 1 ? "transaction" : "transactions"}
+          </span>
+        )}
+        <span className="font-bold">
+          All {rows.length} add up to{" "}
+          <span className="font-mono" data-testid="step-total">
+            {formatMoney(total, currency)}
+          </span>
         </span>
       </div>
     </div>
@@ -255,6 +287,7 @@ export function FlowView() {
         </div>
         <div className="flex items-center gap-2.5">
           {months && months.length > 0 && (
+            <div className="relative">
             <select
               aria-label="Month"
               value={month ?? ""}
@@ -262,7 +295,7 @@ export function FlowView() {
                 setOpen(null);
                 setMonth(e.target.value);
               }}
-              className="rounded-xl border border-border bg-card px-4 py-[11px] text-sm font-semibold text-foreground"
+              className="appearance-none rounded-xl border border-border bg-card py-[11px] pl-4 pr-10 text-sm font-semibold text-foreground"
             >
               {months.map((m) => (
                 <option key={m} value={m}>
@@ -270,6 +303,8 @@ export function FlowView() {
                 </option>
               ))}
             </select>
+            <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            </div>
           )}
           <Button onClick={refresh} disabled={busy} variant="outline" className="h-auto rounded-xl px-4 py-[11px] text-sm font-semibold">
             {busy ? "Reading Stripe…" : "Refresh from Stripe"}

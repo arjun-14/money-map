@@ -148,3 +148,14 @@ export function sankeyBands(f: Flow, height: number, minHeight: number): Band[] 
     return band;
   });
 }
+
+export type Page<T> = { items: T[]; page: number; pages: number; from: number; to: number };
+
+/** One page of a long list. `from` and `to` are 1-based positions, for "9 to 16 of 21". */
+export function pageOf<T>(all: T[], page: number, size: number): Page<T> {
+  const pages = Math.max(1, Math.ceil(all.length / size));
+  const at = Math.min(Math.max(page, 0), pages - 1);
+  const start = at * size;
+  const items = all.slice(start, start + size);
+  return { items, page: at, pages, from: items.length ? start + 1 : 0, to: start + items.length };
+}
