@@ -54,10 +54,6 @@ async function readError(res: Response): Promise<string> {
   return `Something went wrong (${res.status}).`;
 }
 
-function Term({ children }: { children: React.ReactNode }) {
-  return <span className="font-mono text-[13px]">{children}</span>;
-}
-
 const SVG_W = 880;
 const BAR_H = 252;
 const TOP = 24;
@@ -386,21 +382,11 @@ export function FlowView() {
               })}
             </section>
 
-            {checks ? (
-              <p data-testid="adds-up" className="rounded-lg bg-success-bg px-3 py-2 text-[13px] font-semibold text-success">
-                {formatMoney(flow.charged, flow.currency)} − fees − refunds − disputes = {formatMoney(flow.net, flow.currency)}, the sum of{" "}
-                {month ? monthLabel(month).split(" ")[0] : "the month"}&apos;s balance transactions, to the cent.
-              </p>
-            ) : (
+            {!checks && (
               <p role="alert" className="rounded-lg bg-failure-bg px-3 py-2 text-[13px] font-semibold text-failure">
                 These numbers do not add up, so do not trust them. Refresh from Stripe.
               </p>
             )}
-
-            <section className="rounded-card bg-accent-tint px-6 py-5 text-sm leading-relaxed text-accent-tint-text">
-              <span className="font-extrabold">What Stripe is doing:</span> every charge, fee and refund is a{" "}
-              <Term>balance_transaction</Term>. A <Term>Payout</Term> bundles them and sends the total to your bank.
-            </section>
           </>
         )
       )}
