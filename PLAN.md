@@ -17,7 +17,7 @@ The pretend SaaS is **SafePlate**, an allergen classifier built at TIDALHACK:26.
 - We can stop after any slice and still have a demo.
 - Before a slice is called done, its flow runs in a real browser (`make e2e`, Playwright against a real sandbox payment), and any fee or net shown is compared with `stripe balance_transactions retrieve`. From slice 2 on, the same test also runs against the deployed site.
 
-**Status:** slices 1 and 2 are done and deployed. Slice 3 is done locally (not deployed yet). Slice 4 is next.
+**Status:** slices 1 and 2 are done and deployed. Slice 3, including the scenario builder update, is done locally (not deployed yet). Slice 4 is next.
 
 ## Stack
 
@@ -86,6 +86,7 @@ Done when:
 - [x] The failed card customer shows the failure and what Stripe did next. (Lena: declined on Jan 1, Stripe tried 9 times, then cancelled the subscription, as the sandbox's billing settings say.)
 
 Notes:
+- Superseded by the scenario builder update below: the seeded shared clock, the Ana, Marco and Lena customers and the read-only screen are gone, and `make seed` now creates only the product and prices. The notes that follow are kept as history.
 - Customers are Ana (monthly), Marco (yearly), Lena (monthly, card swapped to one that declines after the first payment). Priya's upgrade moves to slice 4. Time machine data is read live from Stripe; nothing is stored in DuckDB.
 - A renewal invoice is a draft for about an hour before Stripe charges it, so "Advance one month" stops one hour past midnight on the 1st; stopping exactly on midnight leaves every new invoice unpaid.
 - A test clock only moves forward. To restart the demo, delete the clock in the Dashboard and run `make seed`.
@@ -107,9 +108,24 @@ Build:
 - Record each month's results so the timeline can be replayed without rerunning the clocks.
 - Cards: Subscription, Invoice, Test clock, Failed payment.
 Done when:
-- [ ] A monthly customer shows 12 invoices after Play; a yearly customer shows one.
-- [ ] A "Card fails" event shows the decline and what Stripe did next (retry or cancel).
-- [ ] Totals on screen match the invoices in the Stripe Dashboard to the cent.
+- [x] A monthly customer shows 12 invoices after Play; a yearly customer shows one. (Real sandbox: Priya 12, Marco 1; the Playwright test checks it on screen.)
+- [x] A "Card fails" event shows the decline and what Stripe did next (retry or cancel). (Lena's card declined in August; Stripe cancelled her subscription in the same advance, so she shows 9 invoices and "card declined".)
+- [x] Totals on screen match the invoices in the Stripe Dashboard to the cent. (A plain year: $306.00 charged, $16.35 fees, $289.65 kept. A run with a decline and a cancel: gross $261.00, fees $13.55, net $247.45, equal to the balance transactions from `stripe balance_transactions list`.)
+
+Notes:
+- A year is 11 clock advances, ending on Nov 1, 2027. A 12th would bill year two on the real clocks and break "totals match the Dashboard". The grid still has 12 months: December is the signup invoice.
+- Stripe takes about 25 seconds to settle each month, so a year runs in about 4 minutes. The API plays it in a background thread and the page polls every 1.5 seconds. Only one run can be active at a time (a second Play returns 409; a second tab opened mid-run follows the same run).
+- Each month is saved in DuckDB (`runs`, `run_months`) so a finished year replays without calling Stripe. The Render free plan wipes DuckDB on restart, so replays there are best effort, and a run cut short by a restart is marked `stalled`.
+- Every Play deletes the previous run's clocks first (deleting a test clock deletes its customers). A run that fails leaves its clocks in the sandbox until the next Play.
+- Card fails swaps the customer's default card to `pm_card_chargeCustomerFail` just before the renewal month. Cancel is applied after that month's renewal is charged, so the month itself is paid and later months read cancelled.
+- Card fails is rejected on a yearly lane (a yearly customer has no renewal inside the year): the API returns 422 and the UI blocks it with a hover tooltip, and a tap shows the reason in the banner. Cancel is allowed on yearly.
+- Once a year has played, the builder is read-only. Clear events is the only way back: it empties the events and hides the results (the saved run returns on reload). A year that stopped early stays editable.
+- Refunds show $0.00 until slice 5. Fees and net come from the invoice's charge balance transaction, never computed.
+- "Paid after a retry" is never produced: the declining test card fails every attempt, so Stripe cancels. The legend hides that state. A "Card fails, then recovers" event (swap to a good card after the first failed attempt, advance a day or two) would reach it; not built, and the recovered cell is untested against real Stripe.
+- The "What Stripe is doing" cards were removed from this screen at the owner's request; the concepts live in `docs/learning-log.md`.
+- The API key now needs Customers, Subscriptions, PaymentMethods and Test clocks (write), plus read on Invoices, Charges, PaymentIntents and Balance transaction sources (see `.env.example`). The seed key needs only Products and Prices.
+- Tests: 37 Python tests against a fake gateway, 25 frontend unit tests, and 10 Playwright tests (`make e2e`). Three play a full year against the real sandbox and take about 11 minutes together; the rest take seconds and stub the saved run.
+- Not deployed yet: the Render API needs the new key permissions.
 
 ## Slice 4 (days 5 to 6): Upgrades
 
