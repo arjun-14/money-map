@@ -201,7 +201,7 @@ export function UpgradeView() {
               </div>
             </div>
             <div className="flex justify-between font-mono text-xs text-muted-foreground">
-              <span>Dec 1 · paid $9.00</span>
+              <span>Dec 1 · paid {formatMoney(app.original.month, "usd")}</span>
               <span>Jan 1 · next renewal</span>
             </div>
           </section>

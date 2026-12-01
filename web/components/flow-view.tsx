@@ -4,6 +4,7 @@ import { ChevronDown } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { useApp } from "@/components/use-app";
 import {
   flowAddsUp,
   flowRows,
@@ -169,6 +170,7 @@ function TransactionList({ step, currency, rows, total }: { step: StepId; curren
 }
 
 export function FlowView() {
+  const app = useApp();
   const [months, setMonths] = useState<string[] | null>(null);
   const [month, setMonth] = useState<string | null>(null);
   const [flow, setFlow] = useState<Flow | null>(null);
@@ -277,7 +279,7 @@ export function FlowView() {
                 {head.lead} <span className="text-accent-text">{head.rest}</span>
               </>
             ) : (
-              "Where does a $9 payment end up?"
+              `Where does a ${formatMoney(app.original.month, "usd").replace(/\.00$/, "")} payment end up?`
             )}
           </h1>
         </div>
@@ -331,7 +333,7 @@ export function FlowView() {
       ) : months.length === 0 ? (
         <section className="rounded-card border border-border bg-card px-7 py-6">
           <h2 className="text-lg font-extrabold">No money has moved yet</h2>
-          <p className="mt-1 max-w-[560px] text-[15px] text-body">
+          <p className="mt-1 text-[15px] text-body">
             Make a payment on the pricing page, then choose Refresh from Stripe to read your balance transactions.
           </p>
         </section>

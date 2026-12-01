@@ -150,7 +150,7 @@ export function PlaygroundView() {
       ) : customers.length === 0 ? (
         <section className="rounded-card border border-border bg-card px-7 py-6" data-testid="no-customers">
           <h2 className="text-lg font-extrabold">No customers to rerun yet</h2>
-          <p className="mt-1 max-w-[560px] text-[15px] text-body">
+          <p className="mt-1 text-[15px] text-body">
             Play a year in the{" "}
             <a href="/time-machine" className="font-semibold text-accent-text hover:underline">
               time machine
