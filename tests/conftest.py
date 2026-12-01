@@ -16,6 +16,10 @@ from api.gateway import (
     ProductNotSeeded,
     RunInvoice,
     RunLane,
+    UpgradeInvoice,
+    UpgradeLine,
+    UpgradePreview,
+    UpgradeSetup,
 )
 from api.main import create_app
 
@@ -113,7 +117,11 @@ class FakeStripe:
         self.run_customers[subscription_id.replace("sub_", "cus_")].status = "canceled"
 
     def advance_run_clock(self, clock_id: str, frozen_time: int) -> None:
-        self.run_customers[clock_id.replace("clock_", "cus_")].advance(frozen_time)
+        customer = getattr(self, "run_customers", {}).get(clock_id.replace("clock_", "cus_"))
+        if customer is None:  # the upgrade demo's clock
+            self.upgrade_clock_time = frozen_time
+            return
+        customer.advance(frozen_time)
 
     def run_clock_ready(self, clock_id: str) -> bool:
         return True
@@ -124,6 +132,37 @@ class FakeStripe:
 
     def delete_run_clocks(self, run_id: str) -> None:
         self.deleted_runs.append(run_id)
+
+    # Upgrade demo. The math is Stripe's, to the second, and matches what the sandbox returned:
+    # upgrading at noon on Dec 14 credits 508 and charges 8667 (total 8159).
+    def delete_upgrade_clocks(self) -> None:
+        self.upgrade_clocks_deleted = getattr(self, "upgrade_clocks_deleted", 0) + 1
+
+    def create_upgrade_customer(self, upgrade_id: str) -> UpgradeSetup:
+        self.upgrade_applied: list[int] = []
+        self.upgrade_clock_time = DEC_1_2026
+        return UpgradeSetup("Priya", f"clock_{upgrade_id}", f"cus_{upgrade_id}", f"sub_{upgrade_id}", f"si_{upgrade_id}")
+
+    def _upgrade_lines(self, at: int) -> list[UpgradeLine]:
+        jan_1, next_dec_1 = month_starts_between(DEC_1_2026, DEC_1_2026 + 400 * 86400)[0], DEC_1_2026 + 365 * 86400
+        credit = round(PRICE["month"] * (jan_1 - at) / (jan_1 - DEC_1_2026))
+        remaining = round(PRICE["year"] * (next_dec_1 - at) / (next_dec_1 - DEC_1_2026))
+        return [
+            UpgradeLine("Unused time on SafePlate Pro", -credit, at, jan_1, True),
+            UpgradeLine("Remaining time on SafePlate Pro", remaining, at, next_dec_1, True),
+        ]
+
+    def preview_upgrade(self, setup: UpgradeSetup, proration_date: int) -> UpgradePreview:
+        lines = self._upgrade_lines(proration_date)
+        return UpgradePreview(lines=lines, total=sum(l.amount for l in lines), currency="usd")
+
+    def apply_upgrade(self, setup: UpgradeSetup, proration_date: int) -> UpgradeInvoice:
+        assert self.upgrade_clock_time == proration_date, "the clock must be at the upgrade date first"
+        self.upgrade_applied.append(proration_date)
+        lines = self._upgrade_lines(proration_date)
+        total = sum(l.amount for l in lines)
+        fee = stripe_fee(total)
+        return UpgradeInvoice("in_upgrade", lines, total, "usd", "paid", fee, total - fee)
 
     def create_checkout_session(self, price_id: str, success_url: str, cancel_url: str) -> str:
         self.checkouts.append(

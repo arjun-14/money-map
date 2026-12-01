@@ -96,6 +96,63 @@ class LaneReading:
     subscription_status: str  # "active", "canceled", ...
 
 
+@dataclass(frozen=True)
+class UpgradeSetup:
+    """The Stripe objects behind the upgrade demo: one clock, one customer, one monthly subscription."""
+
+    customer_name: str
+    clock_id: str
+    customer_id: str
+    subscription_id: str
+    item_id: str  # the subscription item that gets swapped to the yearly price
+
+
+@dataclass(frozen=True)
+class UpgradeLine:
+    """One line of an invoice (or invoice preview) made by a plan change. Money is integer cents."""
+
+    description: str  # Stripe's own words, e.g. "Unused time on SafePlate Pro after 14 Dec 2026"
+    amount: int  # negative for a credit
+    period_start: int  # unix seconds
+    period_end: int
+    proration: bool
+
+
+@dataclass(frozen=True)
+class UpgradePreview:
+    lines: list[UpgradeLine]
+    total: int
+    currency: str
+
+
+@dataclass(frozen=True)
+class UpgradeInvoice:
+    """The invoice Stripe really created when the plan changed; fee and net from its balance transaction."""
+
+    invoice_id: str
+    lines: list[UpgradeLine]
+    total: int
+    currency: str
+    status: str
+    fee: int
+    net: int
+
+
+def _upgrade_lines(invoice) -> list[UpgradeLine]:
+    lines = []
+    for line in invoice.lines.data:
+        # Stripe flags prorations on the line's parent, not on the line itself.
+        parent = getattr(getattr(line, "parent", None), "subscription_item_details", None)
+        lines.append(UpgradeLine(
+            description=line.description or "",
+            amount=line.amount,
+            period_start=line.period.start,
+            period_end=line.period.end,
+            proration=bool(getattr(parent, "proration", False)),
+        ))
+    return lines
+
+
 def _clock_invoice(invoice) -> ClockInvoice:
     # An open invoice that has already been tried is a failed payment Stripe will retry.
     failed = invoice.status == "open" and invoice.attempt_count > 0
@@ -219,6 +276,73 @@ class StripeGateway:
         clocks = self._client.v1.test_helpers.test_clocks.list(params={"limit": 100})
         for clock in clocks.data:
             if (clock.name or "").startswith(f"{self.RUN_CLOCK_PREFIX}{run_id} "):
+                self._client.v1.test_helpers.test_clocks.delete(clock.id)
+
+    # Upgrade demo: one clock, frozen on the same date as every run, left at the start of the period.
+    UPGRADE_CLOCK_PREFIX = "Money Map upgrade "
+    UPGRADE_CUSTOMER = "Priya"
+
+    def _price_id(self, interval: str) -> str:
+        return next(p.price_id for p in self.list_plans().plans if p.interval == interval)
+
+    def create_upgrade_customer(self, upgrade_id: str) -> UpgradeSetup:
+        clock = self._client.v1.test_helpers.test_clocks.create(
+            params={"frozen_time": self.RUN_START, "name": f"{self.UPGRADE_CLOCK_PREFIX}{upgrade_id}"}
+        )
+        customer = self._client.v1.customers.create(
+            params={
+                "name": self.UPGRADE_CUSTOMER,
+                "email": f"{self.UPGRADE_CUSTOMER.lower()}@example.com",
+                "test_clock": clock.id,
+                "payment_method": self.GOOD_CARD,
+                "invoice_settings": {"default_payment_method": self.GOOD_CARD},
+            }
+        )
+        sub = self._client.v1.subscriptions.create(
+            params={"customer": customer.id, "items": [{"price": self._price_id("month")}]}
+        )
+        return UpgradeSetup(self.UPGRADE_CUSTOMER, clock.id, customer.id, sub.id, sub.items.data[0].id)
+
+    def _swap_to_yearly(self, item_id: str, proration_date: int) -> dict:
+        # No billing_cycle_anchor: Stripe keeps the renewal date on the 1st and prorates the yearly price.
+        return {
+            "items": [{"id": item_id, "price": self._price_id("year")}],
+            "proration_behavior": "always_invoice",
+            "proration_date": proration_date,
+        }
+
+    def preview_upgrade(self, setup: UpgradeSetup, proration_date: int) -> UpgradePreview:
+        """The invoice Stripe would create if the customer switched to yearly at `proration_date`.
+
+        Stripe accepts a date later than the clock's time, so the clock never has to move to preview."""
+        preview = self._client.v1.invoices.create_preview(
+            params={
+                "customer": setup.customer_id,
+                "subscription": setup.subscription_id,
+                "subscription_details": self._swap_to_yearly(setup.item_id, proration_date),
+            }
+        )
+        return UpgradePreview(lines=_upgrade_lines(preview), total=preview.total, currency=preview.currency)
+
+    def apply_upgrade(self, setup: UpgradeSetup, proration_date: int) -> UpgradeInvoice:
+        """Switch the subscription to yearly and read back the invoice Stripe made for it."""
+        params = self._swap_to_yearly(setup.item_id, proration_date)
+        sub = self._client.v1.subscriptions.update(
+            setup.subscription_id, params={**params, "payment_behavior": "error_if_incomplete"}
+        )
+        invoice = self._client.v1.invoices.retrieve(sub.latest_invoice)
+        paid = invoice.status == "paid" and invoice.amount_paid > 0
+        fee, net = self._fee_and_net(invoice) if paid else (0, 0)
+        return UpgradeInvoice(
+            invoice_id=invoice.id, lines=_upgrade_lines(invoice), total=invoice.total,
+            currency=invoice.currency, status=invoice.status, fee=fee, net=net,
+        )
+
+    def delete_upgrade_clocks(self) -> None:
+        """Deleting a clock deletes its customer and subscription too."""
+        clocks = self._client.v1.test_helpers.test_clocks.list(params={"limit": 100})
+        for clock in clocks.data:
+            if (clock.name or "").startswith(self.UPGRADE_CLOCK_PREFIX):
                 self._client.v1.test_helpers.test_clocks.delete(clock.id)
 
     def create_checkout_session(self, price_id: str, success_url: str, cancel_url: str) -> str:

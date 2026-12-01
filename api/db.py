@@ -29,6 +29,7 @@ def connect(path: str) -> duckdb.DuckDBPyConnection:
     con = duckdb.connect(path)
     con.execute(SCHEMA)
     con.execute(RUN_SCHEMA)
+    con.execute(UPGRADE_SCHEMA)
     # Databases created before the interval column existed (local dev) keep working.
     con.execute("ALTER TABLE payments ADD COLUMN IF NOT EXISTS interval VARCHAR")
     return con
@@ -54,5 +55,20 @@ CREATE TABLE IF NOT EXISTS run_months (
     currency VARCHAR NOT NULL,
     attempts INTEGER NOT NULL,
     PRIMARY KEY (run_id, lane, month)
+);
+"""
+
+UPGRADE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS upgrades (
+    upgrade_id VARCHAR PRIMARY KEY,
+    customer_name VARCHAR NOT NULL,
+    clock_id VARCHAR NOT NULL,
+    customer_id VARCHAR NOT NULL,
+    subscription_id VARCHAR NOT NULL,
+    item_id VARCHAR NOT NULL,
+    status VARCHAR NOT NULL,
+    day INTEGER,
+    result_json VARCHAR,
+    created_at TIMESTAMP DEFAULT current_timestamp
 );
 """

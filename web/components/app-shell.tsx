@@ -4,7 +4,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 const NAV = [
   { id: "first-dollar", label: "Your first dollar", href: "/pricing" },
   { id: "time-machine", label: "Time machine", href: "/time-machine" },
-  { id: "upgrades", label: "Upgrades" },
+  { id: "upgrades", label: "Upgrades", href: "/upgrades" },
   { id: "money-flow", label: "Where money goes" },
   { id: "metrics", label: "Founder metrics" },
   { id: "playground", label: "Pricing playground" },

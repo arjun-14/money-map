@@ -8,10 +8,17 @@ from pydantic import BaseModel
 from api.db import connect
 from api.runs import RunStore, Scenario, new_run_id, play_year
 from api.gateway import PaymentNotFound, ProductNotSeeded
+from api.upgrades import (
+    FIRST_DAY, LAST_DAY, AlreadyUpgraded, UpgradeStore, confirm_upgrade, new_upgrade_id, proration_date, public,
+)
 
 
 class CheckoutRequest(BaseModel):
     price_id: str
+
+
+class ConfirmUpgradeRequest(BaseModel):
+    day: int
 
 
 def create_app(stripe, db_path: str, webhook_secret: str, web_url: str, run_executor=None) -> FastAPI:
@@ -20,7 +27,9 @@ def create_app(stripe, db_path: str, webhook_secret: str, web_url: str, run_exec
     con = connect(db_path)
     runs = RunStore(con)  # takes a cursor per call: runs are written from a background thread
     runs.mark_interrupted_runs_stalled()
+    upgrades = UpgradeStore(con)
     start_lock = threading.Lock()
+    upgrade_lock = threading.Lock()
     # Runs take minutes, so they play in a thread. Tests pass an executor that plays inline.
     run_executor = run_executor or (lambda job: threading.Thread(target=job, daemon=True).start())
 
@@ -85,6 +94,50 @@ def create_app(stripe, db_path: str, webhook_secret: str, web_url: str, run_exec
         if run is None:
             raise HTTPException(status_code=404, detail="Run not found")
         return run
+
+    def load_upgrade(upgrade_id: str) -> dict:
+        upgrade = upgrades.get(upgrade_id)
+        if upgrade is None:
+            raise HTTPException(status_code=404, detail="Upgrade not found")
+        return upgrade
+
+    def checked_day(day: int) -> int:
+        if not FIRST_DAY <= day <= LAST_DAY:
+            raise HTTPException(status_code=422, detail=f"Pick a day from December {FIRST_DAY} to {LAST_DAY}.")
+        return day
+
+    @app.post("/upgrades")
+    def start_upgrade():
+        """Set up one monthly customer on a fresh test clock. Replaces the previous demo."""
+        stripe.delete_upgrade_clocks()
+        upgrade_id = new_upgrade_id()
+        upgrades.create(upgrade_id, stripe.create_upgrade_customer(upgrade_id))
+        return public(upgrades.get(upgrade_id))
+
+    @app.get("/upgrades/latest")
+    def latest_upgrade():
+        upgrade_id = upgrades.last_id()
+        if upgrade_id is None:
+            raise HTTPException(status_code=404, detail="No upgrade set up yet")
+        return public(upgrades.get(upgrade_id))
+
+    @app.get("/upgrades/{upgrade_id}/preview")
+    def preview_upgrade(upgrade_id: str, day: int):
+        upgrade = load_upgrade(upgrade_id)
+        if upgrade["status"] != "ready":
+            raise HTTPException(status_code=409, detail="This customer already upgraded.")
+        return asdict(stripe.preview_upgrade(upgrade["setup"], proration_date(checked_day(day))))
+
+    @app.post("/upgrades/{upgrade_id}/confirm")
+    def confirm_upgrade_route(upgrade_id: str, body: ConfirmUpgradeRequest):
+        day = checked_day(body.day)
+        with upgrade_lock:  # two quick clicks must not both change the plan
+            upgrade = load_upgrade(upgrade_id)
+            try:
+                result = confirm_upgrade(stripe, upgrades, upgrade, day)
+            except AlreadyUpgraded:
+                raise HTTPException(status_code=409, detail="This customer already upgraded.")
+        return {**public(load_upgrade(upgrade_id)), "result": result}
 
     @app.post("/checkout")
     def checkout(body: CheckoutRequest):

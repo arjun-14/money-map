@@ -17,7 +17,7 @@ The pretend SaaS is **SafePlate**, an allergen classifier built at TIDALHACK:26.
 - We can stop after any slice and still have a demo.
 - Before a slice is called done, its flow runs in a real browser (`make e2e`, Playwright against a real sandbox payment), and any fee or net shown is compared with `stripe balance_transactions retrieve`. From slice 2 on, the same test also runs against the deployed site.
 
-**Status:** slices 1 and 2 are done and deployed. Slice 3, including the scenario builder update, is done locally (not deployed yet). Slice 4 is next.
+**Status:** slices 1 and 2 are done and deployed. Slices 3 (including the scenario builder update) and 4 are done locally (not deployed yet). Slice 5 is next.
 
 ## Stack
 
@@ -127,15 +127,29 @@ Notes:
 - Tests: 37 Python tests against a fake gateway, 25 frontend unit tests, and 10 Playwright tests (`make e2e`). Three play a full year against the real sandbox and take about 11 minutes together; the rest take seconds and stub the saved run.
 - Not deployed yet: the Render API needs the new key permissions.
 
-## Slice 4 (days 5 to 6): Upgrades
+## Slice 4 (days 5 to 6): Upgrades (done)
+
+Design: `design/Upgrades.dc.html`.
 
 Build:
-- "Upgrade to yearly" partway through a month.
-- Invoice preview before confirming, each proration line explained in plain English ("credit for 18 unused days of monthly: $5.40").
+- The Upgrades page (`/upgrades`, the sidebar item that was disabled). "Set up the customer" creates Priya on a monthly plan on a fresh test clock frozen at December 1, 2026.
+- A day slider (Dec 2 to Dec 30) with a used/left days bar. Every slider position asks Stripe for an invoice preview of switching to yearly on that day; each line is explained in plain English.
+- "Confirm upgrade in the sandbox" moves the clock to that day, switches the subscription to the yearly price, and shows the real invoice beside a match line ("the preview said $81.59 and Stripe charged $81.59"), with fee and net from the balance transaction.
+- Cards: "What Stripe is doing" on the page (invoice preview, Subscription, Price, proration).
+- Only "Upgrade to yearly" is built. The mockup's "Add a seat" tab shows as disabled ("soon"); a seat change (quantity 2, charge waits for the next invoice) is a later slice if wanted.
 
 Done when:
-- [ ] Preview total matches the invoice Stripe creates.
-- [ ] Every proration line has a plain English explanation.
+- [x] Preview total matches the invoice Stripe creates. (Dec 14: preview $81.59, invoice $81.59, fee $2.67, net $78.92; `stripe invoices retrieve` and `balance_transactions list` agree. The e2e test checks it on screen.)
+- [x] Every proration line has a plain English explanation. (Credit line -$5.08 "about 18 unused days of the monthly plan", yearly line $86.67 with its dates; unit tests and the e2e test check every line.)
+
+Notes:
+- The mockup shows a full $90 yearly line starting today. Real Stripe does not, unless the billing cycle restarts: the preview rejects `billing_cycle_anchor` for an existing subscription ("Invalid object"), and a plain swap keeps the renewal on the 1st. So the yearly line is the remaining time ($86.67 on Dec 14, running to Dec 1, 2027), and the screen says so. Amounts are Stripe's, never the mockup's `900 * unused / 30`.
+- The mockup's June (30 days) is December 2026 here (31 days), so the same clock start as the time machine runs is reused.
+- Stripe accepts a `proration_date` later than the test clock's time in a preview, so the clock stays at Dec 1 while the slider previews any day. Confirm advances the clock to the chosen day (noon UTC), then previews once more and switches the plan with the same `proration_date` and `always_invoice`; that second preview is saved with the invoice, so the match survives a reload.
+- Preview and update need no new key permission: both worked with the existing restricted key (Invoices read, Subscriptions write).
+- Only the latest upgrade demo is kept (DuckDB table `upgrades`); "Start over" deletes the old clock (and with it the customer) and makes a new one. Once confirmed, the customer cannot be previewed or confirmed again (409), because a test clock only moves forward. On Render the table is wiped on restart like the run tables; the page then shows the set-up step again.
+- Tests: 11 new Python tests (fake gateway and real-shaped Stripe objects), 8 new frontend unit tests, 1 new Playwright test against the real sandbox (about 20 seconds). `make e2e` for the older time machine tests was not rerun.
+- Not deployed yet (with slice 3).
 
 ## Slice 5 (days 7 to 8): Where the money goes
 
