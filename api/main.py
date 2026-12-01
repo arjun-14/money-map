@@ -10,6 +10,7 @@ import re
 from api.db import connect
 from api.flow import STEPS, FlowStore, build_models
 from api.ingest import ingest
+from api.metrics import MetricsStore
 from api.runs import RunStore, Scenario, new_run_id, play_year
 from api.gateway import PaymentNotFound, ProductNotSeeded
 from api.upgrades import (
@@ -34,6 +35,7 @@ def create_app(stripe, db_path: str, webhook_secret: str, web_url: str, run_exec
     runs.mark_interrupted_runs_stalled()
     upgrades = UpgradeStore(con)
     flow = FlowStore(con)
+    metrics = MetricsStore(con)
     ingest_lock = threading.Lock()
     start_lock = threading.Lock()
     upgrade_lock = threading.Lock()
@@ -196,6 +198,11 @@ def create_app(stripe, db_path: str, webhook_secret: str, web_url: str, run_exec
         if step not in STEPS:
             raise HTTPException(status_code=422, detail=f"Step must be one of {', '.join(STEPS)}.")
         return flow.transactions(checked_month(month), step)
+
+    @app.get("/metrics")
+    def founder_metrics():
+        """Month by month for the latest time machine run, oldest first. Empty until a year has been played."""
+        return metrics.read()
 
     @app.post("/webhooks/stripe")
     async def stripe_webhook(request: Request):

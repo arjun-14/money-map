@@ -6,7 +6,7 @@ const NAV = [
   { id: "time-machine", label: "Time machine", href: "/time-machine" },
   { id: "upgrades", label: "Upgrades", href: "/upgrades" },
   { id: "money-flow", label: "Where money goes", href: "/where-money-goes" },
-  { id: "metrics", label: "Founder metrics" },
+  { id: "metrics", label: "Founder metrics", href: "/metrics" },
   { id: "playground", label: "Pricing playground" },
 ];
 

@@ -13,3 +13,15 @@ sources:
         columns:
           - name: payout_id
             data_tests: [unique, not_null]
+      - name: raw_subscriptions
+        columns:
+          - name: subscription_id
+            data_tests: [unique, not_null]
+      - name: raw_invoices
+        columns:
+          - name: invoice_id
+            data_tests: [unique, not_null]
+      - name: raw_invoice_lines
+        columns:
+          - name: line_id
+            data_tests: [unique, not_null]

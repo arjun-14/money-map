@@ -127,6 +127,53 @@ class LaneReading:
 
 
 @dataclass(frozen=True)
+class MetricSubscription:
+    """One subscription of the latest run. Money is integer cents; times are on the sandbox clock."""
+
+    subscription_id: str
+    customer_id: str
+    customer_name: str
+    status: str  # Stripe's own: active, past_due, canceled, ...
+    interval: str  # "month" or "year"
+    amount: int  # what one billing period costs
+    currency: str
+    started_at: int
+    canceled_at: int | None
+    clock_time: int  # where the customer's test clock stands now
+
+
+@dataclass(frozen=True)
+class MetricInvoice:
+    """One invoice, with the fee Stripe kept once it was paid (0 until then)."""
+
+    invoice_id: str
+    customer_id: str
+    status: str  # Stripe's own: draft, open, paid, void, uncollectible
+    total: int
+    amount_paid: int
+    currency: str
+    created: int  # sandbox clock
+    attempt_count: int
+    fee: int
+    net: int
+
+
+@dataclass(frozen=True)
+class MetricInvoiceLine:
+    line_id: str
+    invoice_id: str
+    amount: int
+    currency: str
+
+
+@dataclass(frozen=True)
+class RunMetrics:
+    subscriptions: list[MetricSubscription]
+    invoices: list[MetricInvoice]
+    lines: list[MetricInvoiceLine]
+
+
+@dataclass(frozen=True)
 class UpgradeSetup:
     """The Stripe objects behind the upgrade demo: one clock, one customer, one monthly subscription."""
 
@@ -314,6 +361,47 @@ class StripeGateway:
             txn = intent.latest_charge.balance_transaction
             cache[invoice.id] = (txn.fee, txn.net)
         return cache[invoice.id]
+
+    def read_run_metrics(self) -> RunMetrics:
+        """Subscriptions and invoices of the latest run's customers, for the founder metrics.
+
+        Only the newest run's clocks count: each Play deletes the one before it.
+        """
+        clocks = [
+            c for c in self._client.v1.test_helpers.test_clocks.list(params={"limit": 100}).auto_paging_iter()
+            if (c.name or "").startswith(self.RUN_CLOCK_PREFIX)
+        ]
+        if not clocks:
+            return RunMetrics([], [], [])
+
+        def run_of(clock) -> str:
+            return clock.name[len(self.RUN_CLOCK_PREFIX):].split(" ")[0]
+
+        latest = run_of(max(clocks, key=lambda c: c.created))
+        subscriptions, invoices, lines = [], [], []
+        for clock in (c for c in clocks if run_of(c) == latest):
+            customers = self._client.v1.customers.list(params={"test_clock": clock.id, "limit": 100})
+            for customer in customers.data:
+                subs = self._client.v1.subscriptions.list(params={"customer": customer.id, "status": "all", "limit": 100})
+                for sub in subs.data:
+                    item = sub["items"].data[0]
+                    subscriptions.append(MetricSubscription(
+                        subscription_id=sub.id, customer_id=customer.id, customer_name=customer.name or customer.id,
+                        status=sub.status, interval=item.price.recurring.interval,
+                        amount=item.price.unit_amount * (item.quantity or 1), currency=sub.currency,
+                        started_at=sub.start_date, canceled_at=sub.canceled_at, clock_time=clock.frozen_time,
+                    ))
+                for inv in self._client.v1.invoices.list(params={"customer": customer.id, "limit": 100}).data:
+                    fee, net = self._fee_and_net(inv) if inv.status == "paid" and inv.amount_paid > 0 else (0, 0)
+                    invoices.append(MetricInvoice(
+                        invoice_id=inv.id, customer_id=customer.id, status=inv.status, total=inv.total,
+                        amount_paid=inv.amount_paid, currency=inv.currency, created=inv.created,
+                        attempt_count=inv.attempt_count, fee=fee, net=net,
+                    ))
+                    lines.extend(
+                        MetricInvoiceLine(line.id, inv.id, line.amount, inv.currency) for line in inv.lines.data
+                    )
+        return RunMetrics(subscriptions, invoices, lines)
 
     def delete_run_clocks(self, run_id: str) -> None:
         clocks = self._client.v1.test_helpers.test_clocks.list(params={"limit": 100})

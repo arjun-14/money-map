@@ -98,4 +98,38 @@ CREATE TABLE IF NOT EXISTS raw_payouts (
     arrival_date BIGINT NOT NULL,
     status VARCHAR NOT NULL
 );
+
+-- The latest time machine run's subscriptions and invoices, copied from Stripe (sandbox clock, integer cents).
+CREATE TABLE IF NOT EXISTS raw_subscriptions (
+    subscription_id VARCHAR PRIMARY KEY,
+    customer_id VARCHAR NOT NULL,
+    customer_name VARCHAR NOT NULL,
+    status VARCHAR NOT NULL,
+    interval VARCHAR NOT NULL,
+    amount BIGINT NOT NULL,
+    currency VARCHAR NOT NULL,
+    started_at BIGINT NOT NULL,
+    canceled_at BIGINT,
+    clock_time BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS raw_invoices (
+    invoice_id VARCHAR PRIMARY KEY,
+    customer_id VARCHAR NOT NULL,
+    status VARCHAR NOT NULL,
+    total BIGINT NOT NULL,
+    amount_paid BIGINT NOT NULL,
+    currency VARCHAR NOT NULL,
+    created BIGINT NOT NULL,
+    attempt_count INTEGER NOT NULL,
+    fee BIGINT NOT NULL,
+    net BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS raw_invoice_lines (
+    line_id VARCHAR PRIMARY KEY,
+    invoice_id VARCHAR NOT NULL,
+    amount BIGINT NOT NULL,
+    currency VARCHAR NOT NULL
+);
 """

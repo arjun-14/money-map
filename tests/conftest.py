@@ -11,6 +11,9 @@ from api.gateway import (
     BalanceTxn,
     PayoutRecord,
     LaneReading,
+    MetricInvoice,
+    MetricInvoiceLine,
+    MetricSubscription,
     PaymentDetails,
     PaymentNotFound,
     Plan,
@@ -18,6 +21,7 @@ from api.gateway import (
     ProductNotSeeded,
     RunInvoice,
     RunLane,
+    RunMetrics,
     UpgradeInvoice,
     UpgradeLine,
     UpgradePreview,
@@ -63,6 +67,7 @@ class FakeRunCustomer:
         self.time = DEC_1_2026
         self.card_declines = False
         self.status = "active"
+        self.canceled_at: int | None = None
         self.invoices: list[RunInvoice] = []
         self._bill(DEC_1_2026)
 
@@ -83,7 +88,7 @@ class FakeRunCustomer:
         if last is None or last.status != "failed" or last.next_attempt_at is None or last.next_attempt_at > before:
             return
         if self.card_declines:
-            self.status = "canceled"
+            self.status, self.canceled_at = "canceled", last.next_attempt_at
             self.invoices[-1] = RunInvoice(last.invoice_id, last.amount, "usd", "failed", last.billed_at, 4, None, 0, 0)
         else:
             self.invoices[-1] = self._paid(len(self.invoices) - 1, last.billed_at, last.amount, 2)
@@ -142,7 +147,26 @@ class FakeStripe:
         return self.run_customers[customer_id].invoices[-1].next_attempt_at
 
     def cancel_subscription(self, subscription_id: str) -> None:
-        self.run_customers[subscription_id.replace("sub_", "cus_")].status = "canceled"
+        customer = self.run_customers[subscription_id.replace("sub_", "cus_")]
+        customer.status, customer.canceled_at = "canceled", customer.time
+
+    def read_run_metrics(self) -> RunMetrics:
+        """The latest run's subscriptions and invoices, shaped like what the real gateway reads."""
+        subscriptions, invoices, lines = [], [], []
+        for customer_id, c in getattr(self, "run_customers", {}).items():
+            subscriptions.append(MetricSubscription(
+                f"sub_{c.name}", customer_id, c.name, c.status, c.interval, PRICE[c.interval], "usd",
+                DEC_1_2026, c.canceled_at, c.time,
+            ))
+            for inv in c.invoices:
+                paid = inv.status == "paid"
+                status = "paid" if paid else "open"  # a failed payment is an open invoice that was tried
+                invoices.append(MetricInvoice(
+                    inv.invoice_id, customer_id, status, inv.amount, inv.amount if paid else 0, "usd",
+                    inv.billed_at, inv.attempt_count, inv.fee, inv.net,
+                ))
+                lines.append(MetricInvoiceLine(f"il_{inv.invoice_id}", inv.invoice_id, inv.amount, "usd"))
+        return RunMetrics(subscriptions, invoices, lines)
 
     def advance_run_clock(self, clock_id: str, frozen_time: int) -> None:
         customer = getattr(self, "run_customers", {}).get(clock_id.replace("clock_", "cus_"))

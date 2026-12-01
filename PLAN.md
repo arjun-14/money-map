@@ -17,7 +17,7 @@ The pretend SaaS is **SafePlate**, an allergen classifier built at TIDALHACK:26.
 - We can stop after any slice and still have a demo.
 - Before a slice is called done, its flow runs in a real browser (`make e2e`, Playwright against a real sandbox payment), and any fee or net shown is compared with `stripe balance_transactions retrieve`. From slice 2 on, the same test also runs against the deployed site.
 
-**Status:** slices 1 to 4 are done and deployed (slices 3 and 4 on 2026-12-01). Slice 5 is done and checked locally; pushed for deploy, live check pending.
+**Status:** slices 1 to 4 are done and deployed (slices 3 and 4 on 2026-12-01). Slice 5 is done and checked locally; pushed for deploy, live check pending. The slice 5 follow-up (card fails, then recovers) and slice 6 are done and checked locally, not deployed yet.
 
 ## Stack
 
@@ -202,7 +202,9 @@ Notes:
 - The event button "Card fails, then recovers" shares the "Card fails" hover text and banner for yearly lanes. Playwright selectors for "Card fails" use `/^Card fails(?!, then)/` so they do not match the new button.
 - Tests: 9 new Python tests (4 of them gateway cases), 4 new frontend unit tests, 4 new stubbed Playwright tests and 1 real-sandbox one.
 
-## Slice 6 (days 9 to 10): Founder dashboard
+## Slice 6 (days 9 to 10): Founder dashboard (done locally, deploy pending)
+
+Design: `design/Metrics.dc.html`.
 
 Build:
 - dbt models: MRR, active subscribers, churn, failed payment recovery rate, net revenue after fees.
@@ -210,8 +212,20 @@ Build:
 - Dashboard page with metrics over the test clock timeline.
 
 Done when:
-- [ ] MRR matches a hand calculation from Stripe objects.
-- [ ] All dbt tests pass.
+- [x] MRR matches a hand calculation from Stripe objects. (A Playwright test reads the run's subscriptions, invoices and charges with the Stripe CLI and checks every month on screen: MRR, subscribers, churn, failed and recovered payments, charged, and, over the year, fees and net against the charges' balance transactions. Checked on a real year with a recovery, a cancel and a decline: MRR $25.50 -> $18.00 when Marco cancelled in June -> $9.00 when Stripe cancelled Lena in August.)
+- [x] All dbt tests pass. (4 new singular tests plus unique/not_null on the 3 new raw tables; `dbt build` runs inside every ingest and fails it loudly.)
+
+Notes:
+- Data flow: Stripe -> `api/ingest.py` (new raw tables `raw_subscriptions`, `raw_invoices`, `raw_invoice_lines`, replaced on every run) -> dbt (3 staging views, marts `fct_subscription_months`, `fct_metrics_monthly`, tests `mrr_never_negative`, `mrr_bridge_adds_up`, `invoice_total_equals_line_total`, `one_active_subscription_per_customer`) -> `GET /metrics` -> `web/app/metrics`.
+- Scope, as decided: the numbers are the latest time machine year only (3 customers), read from Stripe, not a seeded fake history. The mockup's 150 subscribers do not appear; the screen says how many customers it covers. Each Play deletes the previous run's clocks, so only the newest run's clocks are read.
+- Months are the test clock's, not the real calendar: Dec 2026 to Nov 2027. This is why net after fees comes from each invoice's own charge balance transaction and not from slice 5's `fct_flow_transactions`, which dates charges by real time.
+- Definitions: MRR is what subscriptions live at the end of the month are worth per month (yearly price / 12, rounded to a cent). A subscription is live until the moment it is cancelled, including while a payment is being retried. Churn is cancelled in the month / live at its start (a dash when nobody was there). A payment "failed" when its first attempt did not work (`attempt_count` > 1, or still unpaid after trying); "recovered" when a later attempt got paid. `starting + new - cancelled = ending MRR` is a dbt test and a warning on screen.
+- Probed on the real sandbox: `canceled_at` is on the test clock's time (a cancel at clock time T reads back T), so cancellations land in the right sandbox month.
+- Not refreshed automatically: after playing a new year, press "Refresh from Stripe" (same as slice 5). The page says so. Also read at API startup, so a Render restart rebuilds it.
+- No "What Stripe is doing" card, as on slices 3 to 5 at the owner's request; a "Collected in" card for the month (charged, fees, you keep) sits where the mockup has its explainer.
+- Cancelled counts both kinds: a Cancel event and Stripe giving up after a declined card.
+- Key permissions: nothing new (test clocks, customers, subscriptions, invoices, charges, payment intents are already needed by the time machine).
+- Tests: 5 new gateway tests with real-shaped Stripe objects, 18 new API and dbt tests against the fake gateway (including that a duplicate live subscription or a line mismatch stops the build), 23 new frontend unit tests, 4 new Playwright tests (about 25 seconds). `make test` now runs 106 Python and 76 frontend tests.
 
 ## Slice 7 (days 11 to 12): Pricing playground
 

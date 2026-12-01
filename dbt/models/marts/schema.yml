@@ -12,3 +12,7 @@ models:
     columns:
       - name: month
         data_tests: [not_null]
+  - name: fct_metrics_monthly
+    columns:
+      - name: month
+        data_tests: [not_null]
