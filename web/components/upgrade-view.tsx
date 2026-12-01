@@ -26,10 +26,6 @@ async function readError(res: Response): Promise<string> {
   return `Something went wrong (${res.status}).`;
 }
 
-function Term({ children }: { children: React.ReactNode }) {
-  return <span className="font-mono text-[13px] text-accent-text">{children}</span>;
-}
-
 function LineRow({ line, currency }: { line: UpgradeLine; currency: string }) {
   const credit = line.amount < 0;
   return (
@@ -158,9 +154,10 @@ export function UpgradeView() {
       ) : !upgrade ? (
         <section className="flex flex-col items-start gap-3 rounded-card border border-border bg-card px-7 py-6" aria-label="Set up">
           <h2 className="text-lg font-extrabold">Start with one customer</h2>
-          <p className="max-w-[560px] text-[15px] text-body">
-            Money Map creates <Term>Priya</Term> on a monthly SafePlate plan, on a Stripe test clock frozen at December 1, 2026. Then you pick the day she switches to yearly.
-          </p>
+          <div className="flex flex-col gap-1 text-[15px] text-body">
+            <p>Money Map creates Priya on a monthly SafePlate plan, on a Stripe test clock frozen at December 1, 2026.</p>
+            <p>Then you pick the day Priya switches to yearly.</p>
+          </div>
           <Button onClick={setup} disabled={busy !== null} className="h-auto rounded-xl px-[18px] py-3 text-sm font-bold">
             {busy === "setup" ? "Setting up…" : "Set up the customer"}
           </Button>
