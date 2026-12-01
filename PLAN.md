@@ -149,6 +149,21 @@ Done when:
 - [ ] Flow totals match the sum of balance transactions to the cent.
 - [ ] Clicking a part of the flow lists the transactions behind it.
 
+## Slice 5 - follow-up (before slice 6): Card fails, then recovers
+
+Why: moved here from slice 3 because slices 4 and 5 do not need it and slice 6 does. The original slice 3 asked to "show the failure and retry". The always-declining card never recovers, so "Paid after a retry" can never appear, and slice 6's "failed payment recovery rate" would be 0% on every run.
+
+Probe (real sandbox, throwaway clock): a declined renewal leaves the invoice open with attempt 1 and Stripe's next attempt about 1.9 days later. Swapping the customer to a good card and advancing past that time gives a paid invoice with `attempt_count` 2.
+
+Build:
+- Third event in the tray: "Card fails, then recovers" (monthly lanes only, like "Card fails").
+- Engine: before the month, swap to the declining card; advance to the 1st at 01:00 (first attempt fails); read the invoice's `next_payment_attempt` from Stripe (never hard-coded); swap to a good card; advance one hour past that time; read the month. The month shows "Paid after a retry", with fee and net from the successful charge's balance transaction.
+- Bring the "Paid after a retry" legend entry back, add the step text to "What Stripe will do", and keep yearly lanes blocked for this event too.
+Done when:
+- [ ] A "recovers" event shows the month as paid after a retry (attempt count 2) on real Stripe, and later months bill normally.
+- [ ] Totals still match the balance transactions to the cent, including the retried charge.
+- [ ] Yearly lanes reject the event in the API and block it in the UI with the same tooltip.
+
 ## Slice 6 (days 9 to 10): Founder dashboard
 
 Build:
