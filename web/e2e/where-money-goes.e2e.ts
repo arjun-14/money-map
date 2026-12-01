@@ -103,3 +103,17 @@ test("the money flow chart and the month picker work, in light and dark mode", a
   await expect(page.getByTestId("sankey")).toBeVisible();
   await page.screenshot({ path: "e2e/results/where-money-goes-dark.png", fullPage: true });
 });
+
+test("when the API cannot be read, the page says so and offers a retry instead of claiming no money moved", async ({ page }) => {
+  await page.route("**/api/flow/months", (route) => route.fulfill({ status: 404, contentType: "application/json", body: '{"detail":"Not Found"}' }));
+  await page.goto("/where-money-goes");
+
+  const message = page.locator("p[role=alert]"); // Next adds its own alert for route changes
+  await expect(message).toHaveText("Not Found");
+  await expect(page.getByText("No money has moved yet")).toHaveCount(0);
+
+  await page.unroute("**/api/flow/months");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByTestId("sankey")).toBeVisible();
+  await expect(message).toHaveCount(0);
+});

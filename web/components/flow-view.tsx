@@ -148,6 +148,8 @@ export function FlowView() {
   const [detail, setDetail] = useState<{ step: StepId; rows: FlowTransaction[]; total: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false); // the list of months could not be read: not the same as "no months"
+  const [attempt, setAttempt] = useState(0);
 
   const loadMonths = useCallback(async () => {
     const res = await fetch("/api/flow/months", { cache: "no-store" });
@@ -166,16 +168,18 @@ export function FlowView() {
         const body: { months: string[] } = await res.json();
         setMonths(body.months);
         setMonth(body.months[0] ?? null);
+        setLoadFailed(false);
+        setError(null);
       })
       .catch((e) => {
         if (cancelled) return;
-        setMonths([]);
+        setLoadFailed(true);
         setError(e instanceof Error ? e.message : "Could not reach the API.");
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
   useEffect(() => {
     if (!month) return;
@@ -279,7 +283,19 @@ export function FlowView() {
         </p>
       )}
 
-      {months === null ? (
+      {loadFailed && months === null ? (
+        <Button
+          onClick={() => {
+            setLoadFailed(false);
+            setError(null);
+            setAttempt((n) => n + 1);
+          }}
+          variant="outline"
+          className="h-auto self-start rounded-xl px-4 py-[11px] text-sm font-semibold"
+        >
+          Try again
+        </Button>
+      ) : months === null ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : months.length === 0 ? (
         <section className="rounded-card border border-border bg-card px-7 py-6">
