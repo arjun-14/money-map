@@ -65,21 +65,35 @@ class ClockInvoice:
 
 
 @dataclass(frozen=True)
-class ClockCustomer:
+class RunLane:
+    """The Stripe objects behind one customer lane of a scenario run."""
+
     name: str
     interval: str  # "month" or "year"
-    invoices: list[ClockInvoice]
-    subscription_status: str | None = None  # e.g. "active", or "canceled" once Stripe gives up on a card
+    clock_id: str
+    customer_id: str
+    subscription_id: str
 
 
 @dataclass(frozen=True)
-class TimeMachine:
-    clock_time: int  # unix seconds, the sandbox's "now"
-    advancing: bool
-    customers: list[ClockCustomer]
+class RunInvoice:
+    """One invoice of a run customer. Money is integer cents; fee and net come from the balance transaction."""
+
+    invoice_id: str
+    amount: int
+    currency: str
+    status: str  # paid, failed (open and already tried), open, void, uncollectible
+    billed_at: int  # unix seconds, on the sandbox clock
+    attempt_count: int
+    next_attempt_at: int | None
+    fee: int  # 0 until a charge succeeded
+    net: int
 
 
-CLOCK_NAME = "SafePlate time machine"
+@dataclass(frozen=True)
+class LaneReading:
+    invoices: list[RunInvoice]
+    subscription_status: str  # "active", "canceled", ...
 
 
 def _clock_invoice(invoice) -> ClockInvoice:
@@ -131,50 +145,81 @@ class StripeGateway:
             plans=plans,
         )
 
-    def _find_clock(self):
+    # Scenario runs: one test clock per customer lane, created fresh for every Play.
+    RUN_CLOCK_PREFIX = "Money Map run "
+    RUN_START = 1796083200  # 2026-12-01 00:00 UTC, the same for every run
+    GOOD_CARD = "pm_card_visa"
+    DECLINING_CARD = "pm_card_chargeCustomerFail"  # attaches fine, every charge is declined
+
+    def create_run_clocks(self, run_id: str, lanes: list[dict]) -> list[RunLane]:
+        prices = {p.interval: p.price_id for p in self.list_plans().plans}
+        handles = []
+        for lane in lanes:
+            clock = self._client.v1.test_helpers.test_clocks.create(
+                params={"frozen_time": self.RUN_START, "name": f"{self.RUN_CLOCK_PREFIX}{run_id} {lane['name']}"}
+            )
+            customer = self._client.v1.customers.create(
+                params={
+                    "name": lane["name"],
+                    "email": f"{lane['name'].lower()}@example.com",
+                    "test_clock": clock.id,
+                    "payment_method": self.GOOD_CARD,
+                    "invoice_settings": {"default_payment_method": self.GOOD_CARD},
+                }
+            )
+            sub = self._client.v1.subscriptions.create(
+                params={"customer": customer.id, "items": [{"price": prices[lane["interval"]]}]}
+            )
+            handles.append(RunLane(lane["name"], lane["interval"], clock.id, customer.id, sub.id))
+        return handles
+
+    def apply_card_fail(self, customer_id: str) -> None:
+        """From now on every charge for this customer is declined."""
+        failing = self._client.v1.payment_methods.attach(self.DECLINING_CARD, params={"customer": customer_id})
+        self._client.v1.customers.update(
+            customer_id, params={"invoice_settings": {"default_payment_method": failing.id}}
+        )
+
+    def cancel_subscription(self, subscription_id: str) -> None:
+        self._client.v1.subscriptions.cancel(subscription_id)
+
+    def advance_run_clock(self, clock_id: str, frozen_time: int) -> None:
+        self._client.v1.test_helpers.test_clocks.advance(clock_id, params={"frozen_time": frozen_time})
+
+    def run_clock_ready(self, clock_id: str) -> bool:
+        return self._client.v1.test_helpers.test_clocks.retrieve(clock_id).status == "ready"
+
+    def read_run_lane(self, customer_id: str) -> LaneReading:
+        subs = self._client.v1.subscriptions.list(params={"customer": customer_id, "status": "all", "limit": 1})
+        invoices = self._client.v1.invoices.list(params={"customer": customer_id, "limit": 100})
+        readings = []
+        for inv in sorted(invoices.data, key=lambda i: i.created):
+            base = _clock_invoice(inv)
+            fee, net = self._fee_and_net(inv) if inv.status == "paid" and inv.amount_paid > 0 else (0, 0)
+            readings.append(RunInvoice(
+                invoice_id=base.invoice_id, amount=base.amount, currency=base.currency, status=base.status,
+                billed_at=base.billed_at, attempt_count=base.attempt_count,
+                next_attempt_at=base.next_attempt_at, fee=fee, net=net,
+            ))
+        return LaneReading(invoices=readings, subscription_status=subs.data[0].status if subs.data else "none")
+
+    def _fee_and_net(self, invoice) -> tuple[int, int]:
+        """Invoice -> payment -> charge -> balance transaction. A paid invoice never changes, so remember it."""
+        cache = self.__dict__.setdefault("_fee_cache", {})
+        if invoice.id not in cache:
+            payments = self._client.v1.invoice_payments.list(params={"invoice": invoice.id, "limit": 1})
+            intent = self._client.v1.payment_intents.retrieve(
+                payments.data[0].payment.payment_intent, params={"expand": ["latest_charge.balance_transaction"]}
+            )
+            txn = intent.latest_charge.balance_transaction
+            cache[invoice.id] = (txn.fee, txn.net)
+        return cache[invoice.id]
+
+    def delete_run_clocks(self, run_id: str) -> None:
         clocks = self._client.v1.test_helpers.test_clocks.list(params={"limit": 100})
-        mine = [c for c in clocks.data if c.name == CLOCK_NAME]
-        if not mine:
-            raise ProductNotSeeded()
-        return mine[0]
-
-    def get_time_machine(self) -> TimeMachine:
-        """The SafePlate test clock, its customers, and every invoice each one has had."""
-        clock = self._find_clock()
-        customers = self._client.v1.customers.list(
-            params={"test_clock": clock.id, "limit": 100}
-        )
-        result = []
-        # Stripe lists newest first; show them in the order they were created.
-        for customer in reversed(customers.data):
-            subs = self._client.v1.subscriptions.list(
-                params={"customer": customer.id, "status": "all", "limit": 1}
-            )
-            recurring = subs.data[0].items.data[0].price.recurring if subs.data else None
-            invoices = self._client.v1.invoices.list(
-                params={"customer": customer.id, "limit": 100}
-            )
-            result.append(
-                ClockCustomer(
-                    name=customer.name,
-                    interval=getattr(recurring, "interval", None),
-                    subscription_status=getattr(subs.data[0], "status", None) if subs.data else None,
-                    invoices=sorted(
-                        (_clock_invoice(i) for i in invoices.data), key=lambda i: i.billed_at
-                    ),
-                )
-            )
-        return TimeMachine(
-            clock_time=clock.frozen_time,
-            advancing=clock.status == "advancing",
-            customers=result,
-        )
-
-    def advance_clock(self, frozen_time: int) -> None:
-        clock = self._find_clock()
-        self._client.v1.test_helpers.test_clocks.advance(
-            clock.id, params={"frozen_time": frozen_time}
-        )
+        for clock in clocks.data:
+            if (clock.name or "").startswith(f"{self.RUN_CLOCK_PREFIX}{run_id} "):
+                self._client.v1.test_helpers.test_clocks.delete(clock.id)
 
     def create_checkout_session(self, price_id: str, success_url: str, cancel_url: str) -> str:
         session = self._client.v1.checkout.sessions.create(

@@ -1,12 +1,12 @@
-import calendar
+import threading
 from dataclasses import asdict
-from datetime import datetime, timedelta, timezone
 
 import stripe as stripe_lib
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel
 
 from api.db import connect
+from api.runs import RunStore, Scenario, new_run_id, play_year
 from api.gateway import PaymentNotFound, ProductNotSeeded
 
 
@@ -14,17 +14,15 @@ class CheckoutRequest(BaseModel):
     price_id: str
 
 
-def add_one_month(moment: datetime) -> datetime:
-    """Same day next month, clamped to the month's last day (Jan 31 -> Feb 28)."""
-    year, month = (moment.year + 1, 1) if moment.month == 12 else (moment.year, moment.month + 1)
-    last_day = calendar.monthrange(year, month)[1]
-    return moment.replace(year=year, month=month, day=min(moment.day, last_day))
-
-
-def create_app(stripe, db_path: str, webhook_secret: str, web_url: str) -> FastAPI:
+def create_app(stripe, db_path: str, webhook_secret: str, web_url: str, run_executor=None) -> FastAPI:
     app = FastAPI(title="Money Map API")
     web_url = web_url.rstrip("/")  # a URL pasted into a dashboard often ends in "/"
     con = connect(db_path)
+    runs = RunStore(con)  # takes a cursor per call: runs are written from a background thread
+    runs.mark_interrupted_runs_stalled()
+    start_lock = threading.Lock()
+    # Runs take minutes, so they play in a thread. Tests pass an executor that plays inline.
+    run_executor = run_executor or (lambda job: threading.Thread(target=job, daemon=True).start())
 
     def save_payment(p) -> None:
         values = asdict(p)
@@ -41,14 +39,6 @@ def create_app(stripe, db_path: str, webhook_secret: str, web_url: str) -> FastA
         except ProductNotSeeded:
             raise HTTPException(
                 status_code=503, detail="No SafePlate product in Stripe. Run `make seed` first."
-            )
-
-    def load_time_machine():
-        try:
-            return stripe.get_time_machine()
-        except ProductNotSeeded:
-            raise HTTPException(
-                status_code=503, detail="No SafePlate time machine in Stripe. Run `make seed` first."
             )
 
     @app.get("/health")
@@ -68,22 +58,33 @@ def create_app(stripe, db_path: str, webhook_secret: str, web_url: str) -> FastA
             "plans": [asdict(p) for p in ordered],
         }
 
-    @app.get("/time-machine")
-    def time_machine():
-        return asdict(load_time_machine())
+    @app.post("/time-machine/runs")
+    def start_run(body: Scenario):
+        scenario = body.model_dump()
+        run_id = new_run_id()
+        with start_lock:  # check and create together, so two quick clicks cannot both start
+            if runs.active_run_id():
+                raise HTTPException(status_code=409, detail="A year is already running. Wait for it to finish.")
+            previous = runs.last_run_id()
+            runs.create(run_id, scenario)
+        if previous:
+            stripe.delete_run_clocks(previous)  # Deleting a clock deletes its customers too
+        run_executor(lambda: play_year(stripe, runs, run_id, scenario))
+        return {"run_id": run_id}
 
-    @app.post("/time-machine/advance")
-    def advance_time_machine():
-        current = load_time_machine()
-        if current.advancing:
-            raise HTTPException(status_code=409, detail="The clock is still advancing. Try again in a moment.")
-        now = datetime.fromtimestamp(current.clock_time, tz=timezone.utc)
-        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        # Stripe finalizes and charges a renewal invoice about an hour after creating it,
-        # so stop one hour past midnight: the new invoice is paid (or fails) before we look.
-        target = add_one_month(midnight) + timedelta(hours=1)
-        stripe.advance_clock(int(target.timestamp()))
-        return {"ok": True}
+    @app.get("/time-machine/runs/latest")
+    def latest_run():
+        run_id = runs.last_run_id()
+        if run_id is None:
+            raise HTTPException(status_code=404, detail="Nothing played yet")
+        return runs.get(run_id)
+
+    @app.get("/time-machine/runs/{run_id}")
+    def get_run(run_id: str):
+        run = runs.get(run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="Run not found")
+        return run
 
     @app.post("/checkout")
     def checkout(body: CheckoutRequest):

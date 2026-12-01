@@ -94,6 +94,23 @@ Notes:
 - Because the sandbox's retry policy cancels Lena's subscription within one advance, the mockup's "retry succeeded" story does not happen with this card. The screen supports it (a paid invoice with more than one attempt reads as recovered) but it is untested against real Stripe.
 - Not deployed yet: the Render API needs the new key permissions and a re-seed against the same sandbox.
 
+
+## Slice 3 - update (days 3 to 4): Time machine scenario builder
+ 
+Design: `design/TMEventsPro.dc.html`.
+ 
+Build:
+- Three customer lanes (Priya, Marco, Lena), each with a Monthly $9 / Yearly $90 switch. One test clock per customer (max 3 customers per clock).
+- Event tray with "Card fails" and "Cancel" in this slice. Click an event, then a month cell to place it; click a placed event to remove it.
+- "Play the year": create the test clocks and subscriptions, apply each event when its month arrives (a declining test card, or a cancellation), and advance the clock one month at a time. Months fill in as Stripe returns each invoice, and the sandbox date ticks forward.
+- Totals (charged, fees, refunds, you keep), a breakdown by customer, and a "What Stripe will do" list, all built from real invoices and balance transactions, not estimates.
+- Record each month's results so the timeline can be replayed without rerunning the clocks.
+- Cards: Subscription, Invoice, Test clock, Failed payment.
+Done when:
+- [ ] A monthly customer shows 12 invoices after Play; a yearly customer shows one.
+- [ ] A "Card fails" event shows the decline and what Stripe did next (retry or cancel).
+- [ ] Totals on screen match the invoices in the Stripe Dashboard to the cent.
+
 ## Slice 4 (days 5 to 6): Upgrades
 
 Build:

@@ -28,6 +28,31 @@ CREATE TABLE IF NOT EXISTS payments (
 def connect(path: str) -> duckdb.DuckDBPyConnection:
     con = duckdb.connect(path)
     con.execute(SCHEMA)
+    con.execute(RUN_SCHEMA)
     # Databases created before the interval column existed (local dev) keep working.
     con.execute("ALTER TABLE payments ADD COLUMN IF NOT EXISTS interval VARCHAR")
     return con
+
+RUN_SCHEMA = """
+CREATE TABLE IF NOT EXISTS runs (
+    run_id VARCHAR PRIMARY KEY,
+    scenario_json VARCHAR NOT NULL,
+    status VARCHAR NOT NULL,
+    error VARCHAR,
+    sandbox_time BIGINT,
+    created_at TIMESTAMP DEFAULT current_timestamp
+);
+
+CREATE TABLE IF NOT EXISTS run_months (
+    run_id VARCHAR NOT NULL,
+    lane INTEGER NOT NULL,
+    month INTEGER NOT NULL,
+    status VARCHAR NOT NULL,
+    amount BIGINT NOT NULL,
+    fee BIGINT NOT NULL,
+    net BIGINT NOT NULL,
+    currency VARCHAR NOT NULL,
+    attempts INTEGER NOT NULL,
+    PRIMARY KEY (run_id, lane, month)
+);
+"""

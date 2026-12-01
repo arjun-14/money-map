@@ -1,0 +1,178 @@
+"""Scenario runs: play a year on fresh Stripe test clocks and save what each month looked like."""
+
+import json
+import time
+import uuid
+from datetime import datetime, timezone
+from typing import Literal
+
+from pydantic import BaseModel, Field, model_validator
+
+MONTHS = 12
+HOUR = 3600
+# Every run starts on the same sandbox date, so results are deterministic: 2026-12-01 00:00 UTC.
+START_YEAR, START_MONTH = 2026, 12
+
+
+class Event(BaseModel):
+    month: int = Field(ge=1, lt=12)  # month 0 is the signup month: nothing renews yet
+    type: Literal["fail", "cancel"]
+
+
+class Lane(BaseModel):
+    name: str = Field(min_length=1, max_length=30)
+    interval: Literal["month", "year"]
+    events: list[Event] = []
+
+    @model_validator(mode="after")
+    def one_event_per_month(self):
+        months = [e.month for e in self.events]
+        if len(months) != len(set(months)):
+            raise ValueError("A month can hold only one event")
+        if self.interval == "year" and any(e.type == "fail" for e in self.events):
+            raise ValueError("A yearly plan has no renewal inside the year, so a card cannot fail")
+        return self
+
+
+class Scenario(BaseModel):
+    lanes: list[Lane] = Field(min_length=3, max_length=3)
+
+
+def month_start(n: int) -> int:
+    """Unix time of the 1st of the n-th month of the run (0 = the signup month), 00:00 UTC."""
+    index = START_MONTH - 1 + n
+    return int(datetime(START_YEAR + index // 12, index % 12 + 1, 1, tzinfo=timezone.utc).timestamp())
+
+
+def month_result(invoices, subscription_status: str, month: int) -> dict:
+    """What one lane looked like in one month, read from the invoices Stripe actually made."""
+    start, end = month_start(month), month_start(month + 1)
+    invoice = next((i for i in invoices if start <= i.billed_at < end), None)
+    if invoice is None:
+        return {
+            "status": "cancelled" if subscription_status == "canceled" else "covered",
+            "amount": 0, "fee": 0, "net": 0, "currency": "usd", "attempts": 0,
+        }
+    status = invoice.status if invoice.status in ("paid", "failed") else "pending"
+    return {
+        "status": status, "amount": invoice.amount, "fee": invoice.fee, "net": invoice.net,
+        "currency": invoice.currency, "attempts": invoice.attempt_count,
+    }
+
+
+class RunStore:
+    """Saved runs in DuckDB, so a finished timeline can be replayed without asking Stripe."""
+
+    def __init__(self, con):
+        self._db = con
+
+    @property
+    def con(self):
+        """A DuckDB connection is not safe to share between threads: the run thread and the
+        request threads each get their own short-lived cursor."""
+        return self._db.cursor()
+
+    def create(self, run_id: str, scenario: dict) -> None:
+        self.con.execute(
+            "INSERT INTO runs (run_id, scenario_json, status) VALUES (?, ?, 'running')",
+            [run_id, json.dumps(scenario)],
+        )
+
+    def save_month(self, run_id: str, lane: int, month: int, result: dict) -> None:
+        self.con.execute(
+            "INSERT OR REPLACE INTO run_months VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [run_id, lane, month, result["status"], result["amount"], result["fee"],
+             result["net"], result["currency"], result["attempts"]],
+        )
+
+    def finish(self, run_id: str, status: str, sandbox_time: int | None, error: str | None = None) -> None:
+        self.con.execute(
+            "UPDATE runs SET status = ?, sandbox_time = ?, error = ? WHERE run_id = ?",
+            [status, sandbox_time, error, run_id],
+        )
+
+    def mark_interrupted_runs_stalled(self) -> None:
+        """A run still "running" when the app starts lost its thread (restart or redeploy)."""
+        self.con.execute("UPDATE runs SET status = 'stalled', error = 'The server restarted mid-run.' WHERE status = 'running'")
+
+    def last_run_id(self) -> str | None:
+        row = self.con.execute("SELECT run_id FROM runs ORDER BY created_at DESC, rowid DESC LIMIT 1").fetchone()
+        return row[0] if row else None
+
+    def active_run_id(self) -> str | None:
+        row = self.con.execute("SELECT run_id FROM runs WHERE status = 'running' LIMIT 1").fetchone()
+        return row[0] if row else None
+
+    def get(self, run_id: str) -> dict | None:
+        row = self.con.execute(
+            "SELECT scenario_json, status, error, sandbox_time FROM runs WHERE run_id = ?", [run_id]
+        ).fetchone()
+        if row is None:
+            return None
+        scenario, status, error, sandbox_time = json.loads(row[0]), row[1], row[2], row[3]
+        saved = self.con.execute(
+            "SELECT lane, month, status, amount, fee, net, currency, attempts FROM run_months "
+            "WHERE run_id = ? ORDER BY lane, month", [run_id],
+        ).fetchall()
+        lanes = []
+        for index, spec in enumerate(scenario["lanes"]):
+            months = [
+                {"month": m, "status": s, "amount": a, "fee": f, "net": n, "currency": c, "attempts": at}
+                for (ln, m, s, a, f, n, c, at) in saved if ln == index
+            ]
+            lanes.append({"name": spec["name"], "interval": spec["interval"], "events": spec["events"], "months": months})
+        return {
+            "run_id": run_id, "status": status, "error": error, "sandbox_time": sandbox_time,
+            "lanes": lanes, **summarize(lanes),
+        }
+
+
+def summarize(lanes: list[dict]) -> dict:
+    """Totals and a per-customer breakdown, from months that were really charged."""
+    by_customer = []
+    for lane in lanes:
+        paid = [m for m in lane["months"] if m["status"] == "paid"]
+        charged, fees = sum(m["amount"] for m in paid), sum(m["fee"] for m in paid)
+        by_customer.append(
+            {"name": lane["name"], "plan": lane["interval"], "charged": charged, "fees": fees, "keep": charged - fees}
+        )
+    charged, fees = sum(c["charged"] for c in by_customer), sum(c["fees"] for c in by_customer)
+    totals = {"charged": charged, "fees": fees, "refunds": 0, "keep": charged - fees, "currency": "usd"}
+    return {"totals": totals, "by_customer": by_customer}
+
+
+def new_run_id() -> str:
+    return uuid.uuid4().hex[:8]
+
+
+def play_year(gateway, store: RunStore, run_id: str, scenario: dict, sleep=time.sleep) -> None:
+    """Create the clocks, then advance them one month at a time, saving each month as Stripe settles it."""
+    try:
+        specs = [{"name": l["name"], "interval": l["interval"]} for l in scenario["lanes"]]
+        handles = gateway.create_run_clocks(run_id, specs)
+
+        def record(month: int) -> None:
+            for index, handle in enumerate(handles):
+                reading = gateway.read_run_lane(handle.customer_id)
+                store.save_month(run_id, index, month, month_result(reading.invoices, reading.subscription_status, month))
+
+        record(0)
+        target = month_start(0)
+        for month in range(1, MONTHS):
+            # Stripe charges a renewal about an hour after creating it: stop one hour past midnight.
+            target = month_start(month) + HOUR
+            for spec, handle in zip(scenario["lanes"], handles):
+                if any(e["month"] == month and e["type"] == "fail" for e in spec["events"]):
+                    gateway.apply_card_fail(handle.customer_id)
+            for handle in handles:
+                gateway.advance_run_clock(handle.clock_id, target)
+            while not all(gateway.run_clock_ready(h.clock_id) for h in handles):
+                sleep(1.5)
+            record(month)
+            # A cancel lands after that month's renewal is charged, so only later months are cancelled.
+            for spec, handle in zip(scenario["lanes"], handles):
+                if any(e["month"] == month and e["type"] == "cancel" for e in spec["events"]):
+                    gateway.cancel_subscription(handle.subscription_id)
+        store.finish(run_id, "done", target)
+    except Exception as exc:  # noqa: BLE001 - any failure must end the run, never leave it "running"
+        store.finish(run_id, "failed", None, str(exc))

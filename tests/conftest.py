@@ -2,14 +2,75 @@ import hashlib
 import hmac
 import json
 import time
+from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
 
-from api.gateway import PaymentDetails, PaymentNotFound, Plan, PlanCatalog, ProductNotSeeded
+from api.gateway import (
+    LaneReading,
+    PaymentDetails,
+    PaymentNotFound,
+    Plan,
+    PlanCatalog,
+    ProductNotSeeded,
+    RunInvoice,
+    RunLane,
+)
 from api.main import create_app
 
 WEBHOOK_SECRET = "whsec_test_secret"
+
+DEC_1_2026 = 1796083200
+PRICE = {"month": 900, "year": 9000}
+
+
+def month_starts_between(start: int, end: int) -> list[int]:
+    """Every 1st of a month at 00:00 UTC in (start, end]."""
+    moment = datetime.fromtimestamp(start, tz=timezone.utc)
+    year, month = moment.year, moment.month
+    found = []
+    while True:
+        month += 1
+        if month > 12:
+            year, month = year + 1, 1
+        boundary = int(datetime(year, month, 1, tzinfo=timezone.utc).timestamp())
+        if boundary > end:
+            return found
+        found.append(boundary)
+
+
+def stripe_fee(amount: int) -> int:
+    return round(amount * 0.029) + 30
+
+
+class FakeRunCustomer:
+    """One test clock customer, behaving like the sandbox: renews monthly, a declining card
+    fails the invoice and Stripe then cancels the subscription."""
+
+    def __init__(self, name: str, interval: str):
+        self.name, self.interval = name, interval
+        self.time = DEC_1_2026
+        self.card_declines = False
+        self.status = "active"
+        self.invoices: list[RunInvoice] = []
+        self._bill(DEC_1_2026, failing=False)
+
+    def _bill(self, at: int, failing: bool) -> None:
+        amount = PRICE[self.interval]
+        n = len(self.invoices)
+        if failing:
+            self.invoices.append(RunInvoice(f"in_{self.name}_{n}", amount, "usd", "failed", at, 4, None, 0, 0))
+            self.status = "canceled"
+        else:
+            fee = stripe_fee(amount)
+            self.invoices.append(RunInvoice(f"in_{self.name}_{n}", amount, "usd", "paid", at, 1, None, fee, amount - fee))
+
+    def advance(self, to: int) -> None:
+        for boundary in month_starts_between(self.time, to):
+            if self.status == "active" and self.interval == "month":
+                self._bill(boundary, failing=self.card_declines)
+        self.time = to
 
 
 class FakeStripe:
@@ -18,8 +79,7 @@ class FakeStripe:
     def __init__(self):
         self.payments: dict[str, PaymentDetails] = {}
         self.checkouts: list[dict] = []
-        self.time_machine = None
-        self.advanced_to: list[int] = []
+        self.deleted_runs: list[str] = []
         # Yearly listed first on purpose: the API, not Stripe's ordering, decides display order.
         self.catalog = PlanCatalog(
             product_name="SafePlate Pro",
@@ -35,13 +95,35 @@ class FakeStripe:
             raise ProductNotSeeded()
         return self.catalog
 
-    def get_time_machine(self):
-        if self.time_machine is None:
-            raise ProductNotSeeded()
-        return self.time_machine
+    # Scenario runs: one test clock per customer lane.
+    def create_run_clocks(self, run_id: str, lanes: list[dict]) -> list[RunLane]:
+        self.run_customers = {}
+        handles = []
+        for lane in lanes:
+            self.run_customers[f"cus_{lane['name']}"] = FakeRunCustomer(lane["name"], lane["interval"])
+            handles.append(
+                RunLane(lane["name"], lane["interval"], f"clock_{lane['name']}", f"cus_{lane['name']}", f"sub_{lane['name']}")
+            )
+        return handles
 
-    def advance_clock(self, frozen_time: int) -> None:
-        self.advanced_to.append(frozen_time)
+    def apply_card_fail(self, customer_id: str) -> None:
+        self.run_customers[customer_id].card_declines = True
+
+    def cancel_subscription(self, subscription_id: str) -> None:
+        self.run_customers[subscription_id.replace("sub_", "cus_")].status = "canceled"
+
+    def advance_run_clock(self, clock_id: str, frozen_time: int) -> None:
+        self.run_customers[clock_id.replace("clock_", "cus_")].advance(frozen_time)
+
+    def run_clock_ready(self, clock_id: str) -> bool:
+        return True
+
+    def read_run_lane(self, customer_id: str) -> LaneReading:
+        c = self.run_customers[customer_id]
+        return LaneReading(invoices=list(c.invoices), subscription_status=c.status)
+
+    def delete_run_clocks(self, run_id: str) -> None:
+        self.deleted_runs.append(run_id)
 
     def create_checkout_session(self, price_id: str, success_url: str, cancel_url: str) -> str:
         self.checkouts.append(
@@ -93,6 +175,7 @@ def client(db_path, stripe_fake):
         db_path=db_path,
         webhook_secret=WEBHOOK_SECRET,
         web_url="http://localhost:3000",
+        run_executor=lambda job: job(),  # play the year inline so tests are deterministic
     )
     return TestClient(app)
 
