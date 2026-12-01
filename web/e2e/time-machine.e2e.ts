@@ -40,7 +40,7 @@ test("a failing card and a cancellation play out on real clocks, and a reload re
   await page.getByRole("button", { name: "Clear events" }).click();
 
   // Click an event, then a month; click a placed event (nothing selected) to remove it.
-  await page.getByRole("button", { name: /^Card fails/ }).click();
+  await page.getByRole("button", { name: /^Card fails(?!, then)/ }).click();
   await lane(page, "Lena").getByRole("button", { name: /Aug/ }).click();
   await lane(page, "Priya").getByRole("button", { name: /Mar/ }).click();
   await page.getByRole("button", { name: "Done" }).click();
@@ -66,6 +66,26 @@ test("a failing card and a cancellation play out on real clocks, and a reload re
   await expect(lane(page, "Lena").getByRole("button", { name: /Aug: payment failed/ })).toBeVisible();
 });
 
+test("a card that fails and then recovers is paid after a retry on real clocks, and later months bill normally", async ({ page }) => {
+  await page.goto("/time-machine");
+  await page.getByRole("button", { name: "Clear events" }).click();
+  await page.getByRole("group", { name: "Marco plan" }).getByRole("button", { name: /Yearly/ }).click();
+  await page.getByRole("button", { name: /^Card fails, then recovers/ }).click();
+  await lane(page, "Lena").getByRole("button", { name: /, Mar:/ }).click();
+  await page.getByRole("button", { name: "Done" }).click();
+
+  await playYear(page);
+
+  await expect(lane(page, "Lena").getByRole("button", { name: /, Mar: paid after a retry/ })).toBeVisible();
+  await expect(lane(page, "Lena").getByRole("button", { name: /, Apr: paid$/ })).toBeVisible();
+  await expect(lane(page, "Lena").getByRole("button", { name: /, Nov: paid$/ })).toBeVisible();
+  await expect(page.getByTestId("lane-summary-Lena")).toContainText("12 invoices");
+  // Every month ends up paid, so the totals equal a plain year: $306.00 charged, $16.35 in fees.
+  await expect(page.getByTestId("customer-row-Lena")).toContainText("$108.00");
+  await expect(page.getByTestId("total-charged")).toHaveText("$306.00");
+  await expect(page.getByTestId("total-fees")).toHaveText("−$16.35");
+});
+
 test("a second tab opened mid-run follows the same run instead of starting another", async ({ page, context }) => {
   await page.goto("/time-machine");
   await page.getByRole("button", { name: "Clear events" }).click();
@@ -84,7 +104,7 @@ test("Clear events resets the builder: no events, no results, sandbox date back 
   await page.goto("/time-machine");
   await expect(page.getByRole("button", { name: "Clear events" })).toBeEnabled();
   await page.getByRole("button", { name: "Clear events" }).click(); // the page restores the last run's events
-  await page.getByRole("button", { name: /^Card fails/ }).click();
+  await page.getByRole("button", { name: /^Card fails(?!, then)/ }).click();
   await lane(page, "Lena").getByRole("button", { name: /, Aug:/ }).click();
   await page.getByRole("button", { name: "Done" }).click();
   await expect(page.getByText("Lena: the renewal is charged to a test card that declines")).toBeVisible();
@@ -105,7 +125,7 @@ test("Card fails cannot be placed on a yearly lane, and switching a lane to Year
   await page.getByRole("button", { name: "Clear events" }).click();
   await page.getByRole("group", { name: "Marco plan" }).getByRole("button", { name: /Yearly/ }).click();
 
-  await page.getByRole("button", { name: /^Card fails/ }).click();
+  await page.getByRole("button", { name: /^Card fails(?!, then)/ }).click();
   await lane(page, "Marco").getByRole("button", { name: /, Mar:/ }).click({ force: true }); // yearly: refused (aria-disabled)
   await lane(page, "Lena").getByRole("button", { name: /, Mar:/ }).click(); // monthly: placed
   await page.getByRole("button", { name: "Done" }).click();
@@ -118,10 +138,58 @@ test("Card fails cannot be placed on a yearly lane, and switching a lane to Year
   await expect(page.getByText("Only regular renewals")).toBeVisible();
 });
 
-test("the legend only lists states a year can actually produce", async ({ page }) => {
+test("the legend lists every state a year can produce, including a payment recovered by a retry", async ({ page }) => {
   await page.goto("/time-machine");
   await expect(page.getByText("Subscription cancelled")).toBeVisible();
-  await expect(page.getByText("Paid after a retry")).toHaveCount(0);
+  await expect(page.getByText("Paid after a retry")).toBeVisible();
+});
+
+test("Card fails, then recovers can be placed on a monthly lane and removed again", async ({ page }) => {
+  await page.goto("/time-machine");
+  await expect(page.getByRole("button", { name: "Clear events" })).toBeEnabled();
+  await page.getByRole("button", { name: "Clear events" }).click();
+  await page.getByRole("group", { name: "Lena plan" }).getByRole("button", { name: /Monthly/ }).click();
+  const mar = lane(page, "Lena").getByRole("button", { name: /, Mar:/ });
+
+  await page.getByRole("button", { name: /^Card fails, then recovers/ }).click();
+  await mar.click();
+
+  await expect(mar).toHaveAttribute("aria-label", /Mar: Card fails, then recovers/);
+  await expect(page.getByText("Lena: the renewal is declined, then Stripe retries about two days later")).toBeVisible();
+  await mar.click();
+  await expect(mar).toHaveAttribute("aria-label", /Mar: not played yet/);
+  await expect(page.getByText("Only regular renewals")).toBeVisible();
+});
+
+test("Card fails, then recovers is blocked on a yearly lane with the same explanation, and dropped when a lane goes yearly", async ({ page }) => {
+  const reason = "Yearly customers pay once up front, so a card can't fail this year.";
+  await page.goto("/time-machine");
+  await expect(page.getByRole("button", { name: "Clear events" })).toBeEnabled();
+  await page.getByRole("button", { name: "Clear events" }).click();
+  await page.getByRole("group", { name: "Marco plan" }).getByRole("button", { name: /Yearly/ }).click();
+  await page.getByRole("button", { name: /^Card fails, then recovers/ }).click();
+
+  await lane(page, "Marco").getByRole("button", { name: /, Mar:/ }).hover();
+  await expect(page.getByTestId("tip-Marco-3")).toHaveCSS("opacity", "1");
+  await lane(page, "Marco").getByRole("button", { name: /, Mar:/ }).click({ force: true });
+  await expect(page.getByTestId("banner")).toContainText(reason);
+  await expect(lane(page, "Marco").getByRole("button", { name: /, Mar: not played yet/ })).toBeVisible();
+
+  await lane(page, "Lena").getByRole("button", { name: /, Mar:/ }).click();
+  await page.getByRole("group", { name: "Lena plan" }).getByRole("button", { name: /Yearly/ }).click();
+  await expect(lane(page, "Lena").getByRole("button", { name: /, Mar: not played yet/ })).toBeVisible();
+});
+
+test("a month paid after a retry shows as its own state in a saved year", async ({ page }) => {
+  const run = savedRun("done");
+  run.lanes[0].events = [{ month: 3, type: "recover" }];
+  run.lanes[0].months = run.lanes[0].months.map((m) => (m.month === 3 ? { ...m, attempts: 2 } : m));
+  await page.route("**/api/time-machine/runs/latest", (route) => route.fulfill({ json: run }));
+  await page.goto("/time-machine");
+  await expect(page.getByTestId("sandbox-date")).toHaveText("Nov 1, 2027");
+
+  await expect(lane(page, "Priya").getByRole("button", { name: /, Mar: paid after a retry \(Card fails, then recovers\)/ })).toBeVisible();
+  await expect(lane(page, "Priya").getByRole("button", { name: /, Apr: paid$/ })).toBeVisible();
 });
 
 test("hovering a yearly lane with Card fails selected explains why it cannot be placed", async ({ page }) => {
@@ -137,7 +205,7 @@ test("hovering a yearly lane with Card fails selected explains why it cannot be 
   await lane(page, "Marco").getByRole("button", { name: /, Mar:/ }).hover();
   await expect(tip("Marco")).toHaveCount(0);
 
-  await page.getByRole("button", { name: /^Card fails/ }).click();
+  await page.getByRole("button", { name: /^Card fails(?!, then)/ }).click();
   await lane(page, "Marco").getByRole("button", { name: /, Mar:/ }).hover();
   await expect(tip("Marco")).toHaveCSS("opacity", "1");
   await expect(lane(page, "Marco").getByRole("button", { name: /, Mar:/ })).toHaveAttribute("aria-disabled", "true");
@@ -159,7 +227,7 @@ test("clicking a placed event again with the same event selected removes it", as
   await page.getByRole("button", { name: "Clear events" }).click();
   const aug = lane(page, "Lena").getByRole("button", { name: /, Aug:/ });
 
-  await page.getByRole("button", { name: /^Card fails/ }).click();
+  await page.getByRole("button", { name: /^Card fails(?!, then)/ }).click();
   await aug.click();
   await expect(aug).toHaveAttribute("aria-label", /Aug: Card fails/);
   await aug.click();
@@ -207,7 +275,7 @@ test("once a year has played the builder is read-only and Clear events is the on
 
   // Every cell, event button and plan switch is disabled; results stay readable.
   for (let i = 0; i < 12; i++) await expect(cells.nth(i)).toBeDisabled();
-  await expect(page.getByRole("button", { name: /^Card fails/ })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /^Card fails(?!, then)/ })).toBeDisabled();
   await expect(page.getByRole("button", { name: /^Cancel/ })).toBeDisabled();
   await expect(page.getByRole("group", { name: "Marco plan" }).getByRole("button", { name: /Monthly/ })).toBeDisabled();
   await expect(page.getByTestId("banner")).toContainText("Clear events");
@@ -239,5 +307,5 @@ test("a year that stopped early can still be edited and replayed", async ({ page
 
   await expect(page.getByRole("alert").filter({ hasText: "stopped early" })).toBeVisible();
   await expect(lane(page, "Priya").getByRole("button").nth(3)).toBeEnabled();
-  await expect(page.getByRole("button", { name: /^Card fails/ })).toBeEnabled();
+  await expect(page.getByRole("button", { name: /^Card fails(?!, then)/ })).toBeEnabled();
 });

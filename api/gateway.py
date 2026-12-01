@@ -267,6 +267,19 @@ class StripeGateway:
             customer_id, params={"invoice_settings": {"default_payment_method": failing.id}}
         )
 
+    def apply_good_card(self, customer_id: str) -> None:
+        """From now on charges for this customer succeed again."""
+        good = self._client.v1.payment_methods.attach(self.GOOD_CARD, params={"customer": customer_id})
+        self._client.v1.customers.update(customer_id, params={"invoice_settings": {"default_payment_method": good.id}})
+
+    def next_retry_at(self, customer_id: str) -> int:
+        """When Stripe will try the customer's open invoice again. Stripe picks it, so it is read, never assumed."""
+        invoices = self._client.v1.invoices.list(params={"customer": customer_id, "status": "open", "limit": 1})
+        retry = invoices.data[0].next_payment_attempt if invoices.data else None
+        if retry is None:
+            raise RuntimeError("Stripe has no retry scheduled: the declined payment is not waiting for another attempt.")
+        return retry
+
     def cancel_subscription(self, subscription_id: str) -> None:
         self._client.v1.subscriptions.cancel(subscription_id)
 

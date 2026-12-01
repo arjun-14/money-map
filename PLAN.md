@@ -121,7 +121,7 @@ Notes:
 - Card fails is rejected on a yearly lane (a yearly customer has no renewal inside the year): the API returns 422 and the UI blocks it with a hover tooltip, and a tap shows the reason in the banner. Cancel is allowed on yearly.
 - Once a year has played, the builder is read-only. Clear events is the only way back: it empties the events and hides the results (the saved run returns on reload). A year that stopped early stays editable.
 - Refunds show $0.00 until slice 5. Fees and net come from the invoice's charge balance transaction, never computed.
-- "Paid after a retry" is never produced: the declining test card fails every attempt, so Stripe cancels. The legend hides that state. A "Card fails, then recovers" event (swap to a good card after the first failed attempt, advance a day or two) would reach it; not built, and the recovered cell is untested against real Stripe.
+- "Paid after a retry" is produced by the "Card fails, then recovers" event (slice 5 follow-up). The always-declining "Card fails" event still never recovers.
 - The "What Stripe is doing" cards were removed from this screen at the owner's request; the concepts live in `docs/learning-log.md`.
 - The API key now needs Customers, Subscriptions, PaymentMethods and Test clocks (write), plus read on Invoices, Charges, PaymentIntents and Balance transaction sources (see `.env.example`). The seed key needs only Products and Prices.
 - Tests: 37 Python tests against a fake gateway, 25 frontend unit tests, and 10 Playwright tests (`make e2e`). Three play a full year against the real sandbox and take about 11 minutes together; the rest take seconds and stub the saved run.
@@ -180,7 +180,7 @@ Notes:
 - Seed: `scripts/seed_flow.py` (5 charges, 1 refunded, 1 disputed, 1 payout), idempotent by seed name in metadata. The seed key needs PaymentIntents, Refunds and Payouts write. The sandbox objects were created with the Stripe CLI because the seed key lacked PaymentIntents read; the payout used the seed's metadata and idempotency key. Once the key is widened, `make seed` finds everything and changes nothing.
 - Tests: 26 new Python tests (ingest, flow API, gateway shapes, seed, dbt checks), 17 new frontend unit tests, 2 new Playwright tests (about 15 seconds). A DuckDB file left open keeps worker threads alive, so the test `client` fixture now closes its connection; without that the full suite ran out of threads at about 65 tests.
 
-## Slice 5 - follow-up (before slice 6): Card fails, then recovers
+## Slice 5 - follow-up (before slice 6): Card fails, then recovers (done locally)
 
 Why: moved here from slice 3 because slices 4 and 5 do not need it and slice 6 does. The original slice 3 asked to "show the failure and retry". The always-declining card never recovers, so "Paid after a retry" can never appear, and slice 6's "failed payment recovery rate" would be 0% on every run.
 
@@ -191,9 +191,16 @@ Build:
 - Engine: before the month, swap to the declining card; advance to the 1st at 01:00 (first attempt fails); read the invoice's `next_payment_attempt` from Stripe (never hard-coded); swap to a good card; advance one hour past that time; read the month. The month shows "Paid after a retry", with fee and net from the successful charge's balance transaction.
 - Bring the "Paid after a retry" legend entry back, add the step text to "What Stripe will do", and keep yearly lanes blocked for this event too.
 Done when:
-- [ ] A "recovers" event shows the month as paid after a retry (attempt count 2) on real Stripe, and later months bill normally.
-- [ ] Totals still match the balance transactions to the cent, including the retried charge.
-- [ ] Yearly lanes reject the event in the API and block it in the UI with the same tooltip.
+- [x] A "recovers" event shows the month as paid after a retry (attempt count 2) on real Stripe, and later months bill normally. (Lena, March: invoice `attempt_count` 2, paid; every other month attempt 1. The real-sandbox Playwright test checks it on screen, 3.7 minutes.)
+- [x] Totals still match the balance transactions to the cent, including the retried charge. (A year where every month ends paid: $306.00 charged, $16.35 fees, $289.65 kept. The retried invoice's balance transaction is amount 900, fee 56, net 844, the same as the screen.)
+- [x] Yearly lanes reject the event in the API and block it in the UI with the same tooltip. (422 in the API tests; two Playwright tests for the tooltip, the banner and dropping the event when a lane goes yearly.)
+
+Notes:
+- Probe (real sandbox): after the declined first attempt the next attempt was scheduled 43.6 hours later. A retry reuses the same PaymentIntent, so the invoice has one payment and `_fee_and_net` needed no change.
+- Engine: the lane's clock moves to the 1st at 01:00 (attempt 1 fails), the engine reads `next_payment_attempt` from Stripe, swaps in the good card, then advances that lane's clock one hour past the retry time. Other lanes stay at 01:00 until the next month's advance. Costs about 25 extra seconds per recovering lane.
+- The test fake now models a real declined renewal: the invoice stays open at attempt 1 with a retry time, a good card then pays it (attempt 2), and a card that still declines makes Stripe cancel the subscription. The older "Card fails" test now expects attempts 1 on the failed month (it asserted more than 1 before, which the real sandbox never showed at that moment).
+- The event button "Card fails, then recovers" shares the "Card fails" hover text and banner for yearly lanes. Playwright selectors for "Card fails" use `/^Card fails(?!, then)/` so they do not match the new button.
+- Tests: 9 new Python tests (4 of them gateway cases), 4 new frontend unit tests, 4 new stubbed Playwright tests and 1 real-sandbox one.
 
 ## Slice 6 (days 9 to 10): Founder dashboard
 

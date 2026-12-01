@@ -50,6 +50,14 @@ describe("clickCell", () => {
     expect(clickCell([], 1, 4, "fail", "year")).toEqual([]);
   });
 
+  it("places a card that fails and then recovers on a monthly lane", () => {
+    expect(clickCell([], 2, 8, "recover", "month")).toEqual([{ lane: 2, month: 8, type: "recover" }]);
+  });
+
+  it("refuses a card that recovers on a yearly lane too, for the same reason", () => {
+    expect(clickCell([], 1, 4, "recover", "year")).toEqual([]);
+  });
+
   it("still lets a yearly lane be cancelled", () => {
     expect(clickCell([], 1, 4, "cancel", "year")).toEqual([{ lane: 1, month: 4, type: "cancel" }]);
   });
@@ -83,6 +91,19 @@ describe("planSteps", () => {
   });
 });
 
+describe("planSteps for a card that recovers", () => {
+  it("says the first charge is declined and a retry about two days later succeeds", () => {
+    const lanes = [{ name: "Priya", interval: "month" as const }, { name: "Marco", interval: "year" as const }, { name: "Lena", interval: "month" as const }];
+
+    expect(planSteps(lanes, [{ lane: 0, month: 3, type: "recover" }])).toEqual([
+      {
+        when: "Mar",
+        text: "Priya: the renewal is declined, then Stripe retries about two days later and the retry succeeds with a good card.",
+      },
+    ]);
+  });
+});
+
 describe("sandboxDate", () => {
   it("starts on December 1, 2026 and ticks to the latest month Stripe has settled", () => {
     expect(sandboxDate([])).toBe("Dec 1, 2026");
@@ -103,6 +124,10 @@ describe("switchPlan", () => {
       { lane: 1, month: 6, type: "cancel" },
       { lane: 2, month: 8, type: "fail" },
     ]);
+  });
+
+  it("drops a card that recovers when the lane becomes yearly", () => {
+    expect(switchPlan([{ lane: 1, month: 4, type: "recover" }], 1, "year")).toEqual([]);
   });
 
   it("keeps every event when a lane becomes monthly", () => {

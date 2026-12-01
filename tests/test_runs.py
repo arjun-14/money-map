@@ -50,10 +50,52 @@ def test_card_fails_event_declines_that_months_renewal_and_stripe_then_cancels(c
     assert [m["status"] for m in lena["months"][:AUG]] == ["paid"] * AUG
     declined = lena["months"][AUG]
     assert declined["status"] == "failed"
-    assert declined["attempts"] > 1
+    assert declined["attempts"] == 1  # one attempt so far: Stripe retries about two days later
     assert declined["fee"] == 0
     assert [m["status"] for m in lena["months"][AUG + 1:]] == ["cancelled"] * 3
     assert [m["status"] for m in by_name(run, "Priya")["months"]] == ["paid"] * 12
+
+
+def test_a_recover_event_is_accepted_on_a_monthly_lane(client):
+    scenario = with_lena_events([{"month": 3, "type": "recover"}])
+
+    assert client.post("/time-machine/runs", json=scenario).status_code == 200
+
+
+def test_recover_event_declines_the_first_attempt_then_a_retry_pays_and_later_months_bill_normally(client):
+    MAR = 4
+    run = play(client, with_lena_events([{"month": MAR, "type": "recover"}]))
+
+    lena = by_name(run, "Lena")
+    assert [m["status"] for m in lena["months"]] == ["paid"] * 12
+    assert [m["attempts"] for m in lena["months"]] == [1] * MAR + [2] + [1] * 7
+    retried = lena["months"][MAR]
+    assert retried["amount"] == 900 and retried["fee"] > 0 and retried["net"] == 900 - retried["fee"]
+
+
+def test_totals_count_the_retried_charge_like_any_other_paid_month(client):
+    run = play(client, with_lena_events([{"month": 4, "type": "recover"}]))
+
+    # Priya 12 months + Lena 12 months at $9, Marco $90.
+    assert run["totals"]["charged"] == 24 * 900 + 9000
+    assert run["totals"]["fees"] == sum(m["fee"] for l in run["lanes"] for m in l["months"])
+    assert run["totals"]["keep"] == run["totals"]["charged"] - run["totals"]["fees"]
+
+
+def test_one_lane_failing_and_another_recovering_in_the_same_month_each_end_in_their_own_state(client):
+    MAR = 4
+    scenario = {"lanes": [
+        lane("Priya", "month", [{"month": MAR, "type": "recover"}]), lane("Marco", "year"),
+        lane("Lena", "month", [{"month": MAR, "type": "fail"}]),
+    ]}
+
+    run = play(client, scenario)
+
+    priya, lena = by_name(run, "Priya"), by_name(run, "Lena")
+    assert [m["status"] for m in priya["months"]] == ["paid"] * 12
+    assert priya["months"][MAR]["attempts"] == 2
+    assert lena["months"][MAR]["status"] == "failed"
+    assert [m["status"] for m in lena["months"][MAR + 1:]] == ["cancelled"] * 7
 
 
 def test_cancel_event_charges_that_month_and_stops_every_renewal_after_it(client):
@@ -90,10 +132,11 @@ def with_lena_events(events: list[dict], interval: str = "month") -> dict:
     with_lena_events([{"month": 3, "type": "refund"}]),
     with_lena_events([{"month": 3, "type": "fail"}, {"month": 3, "type": "cancel"}]),
     with_lena_events([{"month": 3, "type": "fail"}], interval="year"),
+    with_lena_events([{"month": 3, "type": "recover"}], interval="year"),
     {"lanes": [lane("Priya", "month")]},
     {"lanes": []},
     {},
-], ids=["bad interval", "month 0", "month 12", "unknown event", "two events one cell", "fail on yearly",
+], ids=["bad interval", "month 0", "month 12", "unknown event", "two events one cell", "fail on yearly", "recover on yearly",
         "one lane", "no lanes", "no body"])
 def test_an_invalid_scenario_is_rejected_before_any_clock_is_created(client, stripe_fake, scenario):
     response = client.post("/time-machine/runs", json=scenario)

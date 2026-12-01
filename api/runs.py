@@ -9,6 +9,8 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 MONTHS = 12
+# Events that decline the renewal charge: a yearly plan has no renewal inside the year.
+DECLINE_EVENTS = ("fail", "recover")
 HOUR = 3600
 # Every run starts on the same sandbox date, so results are deterministic: 2026-12-01 00:00 UTC.
 START_YEAR, START_MONTH = 2026, 12
@@ -16,7 +18,7 @@ START_YEAR, START_MONTH = 2026, 12
 
 class Event(BaseModel):
     month: int = Field(ge=1, lt=12)  # month 0 is the signup month: nothing renews yet
-    type: Literal["fail", "cancel"]
+    type: Literal["fail", "recover", "cancel"]
 
 
 class Lane(BaseModel):
@@ -29,7 +31,7 @@ class Lane(BaseModel):
         months = [e.month for e in self.events]
         if len(months) != len(set(months)):
             raise ValueError("A month can hold only one event")
-        if self.interval == "year" and any(e.type == "fail" for e in self.events):
+        if self.interval == "year" and any(e.type in DECLINE_EVENTS for e in self.events):
             raise ValueError("A yearly plan has no renewal inside the year, so a card cannot fail")
         return self
 
@@ -145,6 +147,11 @@ def new_run_id() -> str:
     return uuid.uuid4().hex[:8]
 
 
+def wait_until_ready(gateway, handles, sleep) -> None:
+    while not all(gateway.run_clock_ready(h.clock_id) for h in handles):
+        sleep(1.5)
+
+
 def play_year(gateway, store: RunStore, run_id: str, scenario: dict, sleep=time.sleep) -> None:
     """Create the clocks, then advance them one month at a time, saving each month as Stripe settles it."""
     try:
@@ -161,13 +168,21 @@ def play_year(gateway, store: RunStore, run_id: str, scenario: dict, sleep=time.
         for month in range(1, MONTHS):
             # Stripe charges a renewal about an hour after creating it: stop one hour past midnight.
             target = month_start(month) + HOUR
+            recovering = []
             for spec, handle in zip(scenario["lanes"], handles):
-                if any(e["month"] == month and e["type"] == "fail" for e in spec["events"]):
+                if any(e["month"] == month and e["type"] in DECLINE_EVENTS for e in spec["events"]):
                     gateway.apply_card_fail(handle.customer_id)
+                if any(e["month"] == month and e["type"] == "recover" for e in spec["events"]):
+                    recovering.append(handle)
             for handle in handles:
                 gateway.advance_run_clock(handle.clock_id, target)
-            while not all(gateway.run_clock_ready(h.clock_id) for h in handles):
-                sleep(1.5)
+            wait_until_ready(gateway, handles, sleep)
+            # The first attempt has failed. Give the customer a good card, then move past Stripe's own retry time.
+            for handle in recovering:
+                retry_at = gateway.next_retry_at(handle.customer_id)
+                gateway.apply_good_card(handle.customer_id)
+                gateway.advance_run_clock(handle.clock_id, retry_at + HOUR)
+            wait_until_ready(gateway, recovering, sleep)
             record(month)
             # A cancel lands after that month's renewal is charged, so only later months are cancelled.
             for spec, handle in zip(scenario["lanes"], handles):

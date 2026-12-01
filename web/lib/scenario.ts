@@ -21,7 +21,10 @@ export function cellsFor(months: RunMonth[]): Cell[] {
   });
 }
 
-export type EventType = "fail" | "cancel";
+export type EventType = "fail" | "recover" | "cancel";
+
+/** Events that decline the renewal charge: a yearly plan has no renewal inside the year, so it cannot hold one. */
+export const declinesCard = (type: EventType | null): boolean => type === "fail" || type === "recover";
 export type PlacedEvent = { lane: number; month: number; type: EventType };
 
 /**
@@ -37,7 +40,7 @@ export function clickCell(
 ): PlacedEvent[] {
   if (month < 1 || month >= MONTHS) return events;
   // A yearly customer pays once up front: nothing renews inside the year, so a card cannot fail.
-  if (selected === "fail" && interval === "year") return events;
+  if (declinesCard(selected) && interval === "year") return events;
   const rest = events.filter((e) => !(e.lane === lane && e.month === month));
   const already = events.find((e) => e.lane === lane && e.month === month);
   // Clicking an event that is already there with the same event selected undoes it.
@@ -47,7 +50,7 @@ export function clickCell(
 
 /** Changing a lane's plan: a yearly lane cannot hold a declined-card event, so those are dropped. */
 export function switchPlan(events: PlacedEvent[], lane: number, interval: "month" | "year"): PlacedEvent[] {
-  return interval === "year" ? events.filter((e) => !(e.lane === lane && e.type === "fail")) : events;
+  return interval === "year" ? events.filter((e) => !(e.lane === lane && declinesCard(e.type))) : events;
 }
 
 const MONTH_NAMES = ["Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov"];
@@ -66,6 +69,9 @@ export function planSteps(lanes: LaneSpec[], events: PlacedEvent[]): { when: str
       const when = monthLabel(month);
       if (type === "cancel") {
         return { when, text: `${name}: cancel the Subscription after this month's renewal, so nothing renews after it.` };
+      }
+      if (type === "recover") {
+        return { when, text: `${name}: the renewal is declined, then Stripe retries about two days later and the retry succeeds with a good card.` };
       }
       return { when, text: `${name}: the renewal is charged to a test card that declines, then Stripe retries it.` };
     });

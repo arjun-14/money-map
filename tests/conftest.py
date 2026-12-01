@@ -50,9 +50,13 @@ def stripe_fee(amount: int) -> int:
     return round(amount * 0.029) + 30
 
 
+RETRY_AFTER = 157_000  # seconds from the failed attempt to Stripe's next one: about 43.6 hours, as probed
+
+
 class FakeRunCustomer:
-    """One test clock customer, behaving like the sandbox: renews monthly, a declining card
-    fails the invoice and Stripe then cancels the subscription."""
+    """One test clock customer, behaving like the sandbox: renews monthly. A declined renewal leaves
+    the invoice open after attempt 1 with a next attempt scheduled. A good card by then pays it
+    (attempt 2); a card that still declines makes Stripe cancel the subscription."""
 
     def __init__(self, name: str, interval: str):
         self.name, self.interval = name, interval
@@ -60,22 +64,36 @@ class FakeRunCustomer:
         self.card_declines = False
         self.status = "active"
         self.invoices: list[RunInvoice] = []
-        self._bill(DEC_1_2026, failing=False)
+        self._bill(DEC_1_2026)
 
-    def _bill(self, at: int, failing: bool) -> None:
-        amount = PRICE[self.interval]
-        n = len(self.invoices)
-        if failing:
-            self.invoices.append(RunInvoice(f"in_{self.name}_{n}", amount, "usd", "failed", at, 4, None, 0, 0))
-            self.status = "canceled"
+    def _paid(self, index: int, at: int, amount: int, attempts: int) -> RunInvoice:
+        fee = stripe_fee(amount)
+        return RunInvoice(f"in_{self.name}_{index}", amount, "usd", "paid", at, attempts, None, fee, amount - fee)
+
+    def _bill(self, at: int) -> None:
+        amount, n = PRICE[self.interval], len(self.invoices)
+        if self.card_declines:
+            retry = at + RETRY_AFTER
+            self.invoices.append(RunInvoice(f"in_{self.name}_{n}", amount, "usd", "failed", at, 1, retry, 0, 0))
         else:
-            fee = stripe_fee(amount)
-            self.invoices.append(RunInvoice(f"in_{self.name}_{n}", amount, "usd", "paid", at, 1, None, fee, amount - fee))
+            self.invoices.append(self._paid(n, at, amount, 1))
+
+    def _retry_due(self, before: int) -> None:
+        last = self.invoices[-1] if self.invoices else None
+        if last is None or last.status != "failed" or last.next_attempt_at is None or last.next_attempt_at > before:
+            return
+        if self.card_declines:
+            self.status = "canceled"
+            self.invoices[-1] = RunInvoice(last.invoice_id, last.amount, "usd", "failed", last.billed_at, 4, None, 0, 0)
+        else:
+            self.invoices[-1] = self._paid(len(self.invoices) - 1, last.billed_at, last.amount, 2)
 
     def advance(self, to: int) -> None:
         for boundary in month_starts_between(self.time, to):
+            self._retry_due(boundary)
             if self.status == "active" and self.interval == "month":
-                self._bill(boundary, failing=self.card_declines)
+                self._bill(boundary)
+        self._retry_due(to)
         self.time = to
 
 
@@ -116,6 +134,12 @@ class FakeStripe:
 
     def apply_card_fail(self, customer_id: str) -> None:
         self.run_customers[customer_id].card_declines = True
+
+    def apply_good_card(self, customer_id: str) -> None:
+        self.run_customers[customer_id].card_declines = False
+
+    def next_retry_at(self, customer_id: str) -> int:
+        return self.run_customers[customer_id].invoices[-1].next_attempt_at
 
     def cancel_subscription(self, subscription_id: str) -> None:
         self.run_customers[subscription_id.replace("sub_", "cus_")].status = "canceled"

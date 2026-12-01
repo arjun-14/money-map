@@ -12,6 +12,7 @@ import {
   sandboxDate,
   switchPlan,
   type Cell,
+  declinesCard,
   type EventType,
   type PlacedEvent,
   type Run,
@@ -30,6 +31,13 @@ const EVENTS: { type: EventType; label: string; desc: string; icon: string; styl
     desc: "Declined, Stripe retries",
     icon: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M15 9l-6 6M9 9l6 6",
     style: "border-failure bg-failure-bg text-failure",
+  },
+  {
+    type: "recover",
+    label: "Card fails, then recovers",
+    desc: "Declined, then the retry pays",
+    icon: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M8 12.5l2.7 2.7L16 9.5",
+    style: "border-success bg-success-bg text-success",
   },
   {
     type: "cancel",
@@ -60,8 +68,7 @@ const CELL_LABEL: Record<Cell, string> = {
   upcoming: "not played yet",
 };
 
-// "recovered" (paid after a retry) is left out until an event can produce it: the declining test card never recovers.
-const LEGEND: Cell[] = ["paid", "covered", "failed", "cancelled"];
+const LEGEND: Cell[] = ["paid", "recovered", "covered", "failed", "cancelled"];
 
 const YEARLY_FAIL_REASON = "Yearly customers pay once up front, so a card can't fail this year.";
 
@@ -333,7 +340,7 @@ export function TimeMachineView() {
                     const placed = events.find((e) => e.lane === lane && e.month === month);
                     const def = EVENTS.find((e) => e.type === placed?.type);
                     // A declined card needs a renewal, and a yearly customer has none inside the year.
-                    const blocked = selected === "fail" && plans[lane] === "year" && month > 0;
+                    const blocked = declinesCard(selected) && plans[lane] === "year" && month > 0;
                     const label = cell === "upcoming" && def ? def.label : CELL_LABEL[cell] + (def ? ` (${def.label})` : "");
                     return (
                       <div key={month} className="group relative flex min-w-0 flex-1">
