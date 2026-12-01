@@ -1,6 +1,10 @@
+import { cookies } from "next/headers";
+import Link from "next/link";
+
 import { LastPaymentBanner } from "@/components/last-payment-banner";
 import { SubscribeButton } from "@/components/subscribe-button";
-import { getPlans } from "@/lib/api";
+import { PlansError, getPlans } from "@/lib/api";
+import { brandName, sessionFromCookie } from "@/lib/create-app";
 import { formatMoney } from "@/lib/money";
 import { perInterval, yearlySavings, type Plan } from "@/lib/plans";
 
@@ -52,8 +56,21 @@ function PlanCard({
 export async function PricingContent() {
   let catalog;
   try {
-    catalog = await getPlans();
+    // The visitor's session is read here, outside the cached getPlans, and passed in so it is part of the cache key.
+    const session = sessionFromCookie((await cookies()).toString()) ?? undefined;
+    catalog = await getPlans(session);
   } catch (e) {
+    if (e instanceof PlansError && e.status === 404) {
+      return (
+        <div role="status" className="flex flex-col items-start gap-3 rounded-card border border-border bg-card p-7">
+          <h1 className="text-[22px] font-extrabold tracking-[-0.02em]">Your app is gone</h1>
+          <p className="text-sm text-body">Apps are deleted after 24 hours. Make a new one, or go back to SafePlate.</p>
+          <Link href="/create" className="rounded-xl bg-primary px-5 py-3 text-sm font-bold text-primary-foreground">
+            Create your own app
+          </Link>
+        </div>
+      );
+    }
     return (
       <div role="alert" className="rounded-card border border-border bg-failure-bg p-7 text-sm font-semibold text-failure">
         Plans are unavailable right now: {e instanceof Error ? e.message : "unknown error"}
@@ -69,7 +86,9 @@ export async function PricingContent() {
   return (
     <>
       <div>
-        <div className="text-[13px] font-semibold text-muted-foreground">SafePlate · your first dollar</div>
+        <div className="text-[13px] font-semibold text-muted-foreground">
+          {brandName(catalog.product.name)} · your first dollar
+        </div>
         <h1 className="mt-1.5 text-[32px] font-extrabold tracking-[-0.03em]">Choose a plan</h1>
       </div>
 
@@ -78,10 +97,12 @@ export async function PricingContent() {
       <div className="flex flex-wrap gap-5">
         {monthly && (
           <PlanCard
-            name={`${catalog.product.name.replace(/^SafePlate /, "")} monthly`}
+            name="Pro monthly"
             price={money(monthly)}
             per={perInterval("month")}
-            features={["Unlimited menu scans", "Allergen alerts"]}
+            features={
+              catalog.product.name === "SafePlate Pro" ? ["Unlimited menu scans", "Allergen alerts"] : ["Full access", "Cancel any time"]
+            }
           >
             <SubscribeButton priceId={monthly.price_id} label="Subscribe monthly" />
           </PlanCard>
@@ -89,7 +110,7 @@ export async function PricingContent() {
         {yearly && (
           <PlanCard
             highlighted
-            name={`${catalog.product.name.replace(/^SafePlate /, "")} yearly`}
+            name="Pro yearly"
             price={money(yearly)}
             per={perInterval("year")}
             badge={savings && savings.monthsFree > 0 ? `Best value · ${savings.monthsFree} months free` : "Best value"}

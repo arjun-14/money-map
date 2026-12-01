@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { useApp } from "@/components/use-app";
 import { formatMoney } from "@/lib/money";
 import {
   DEFAULT_DAY,
@@ -39,6 +40,7 @@ function LineRow({ line, currency }: { line: UpgradeLine; currency: string }) {
 }
 
 export function UpgradeView() {
+  const app = useApp();
   const [upgrade, setUpgrade] = useState<Upgrade | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [day, setDay] = useState(DEFAULT_DAY);
@@ -139,7 +141,7 @@ export function UpgradeView() {
   return (
     <>
       <div>
-        <div className="text-[13px] font-semibold text-muted-foreground">Upgrades · {name}, SafePlate Pro monthly</div>
+        <div className="text-[13px] font-semibold text-muted-foreground">Upgrades · {name}, {app.brand === "SafePlate" ? "SafePlate Pro" : app.brand} monthly</div>
         <h1 className="mt-1.5 text-[32px] font-extrabold tracking-[-0.03em]">What happens when a customer changes plans mid month?</h1>
       </div>
 
@@ -155,7 +157,7 @@ export function UpgradeView() {
         <section className="flex flex-col items-start gap-3 rounded-card border border-border bg-card px-7 py-6" aria-label="Set up">
           <h2 className="text-lg font-extrabold">Start with one customer</h2>
           <div className="flex flex-col gap-1 text-[15px] text-body">
-            <p>Money Map creates Priya on a monthly SafePlate plan, on a Stripe test clock frozen at December 1, 2026.</p>
+            <p>Money Map creates Priya on a monthly {app.brand} plan, on a Stripe test clock frozen at December 1, 2026.</p>
             <p>Then you pick the day Priya switches to yearly.</p>
           </div>
           <Button onClick={setup} disabled={busy !== null} className="h-auto rounded-xl px-[18px] py-3 text-sm font-bold">

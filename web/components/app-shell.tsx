@@ -1,3 +1,4 @@
+import { AppSwitcher } from "@/components/app-switcher";
 import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 
@@ -21,6 +22,7 @@ export function AppShell({
     <div className="flex min-h-screen flex-wrap">
       <aside className="flex min-w-[200px] max-w-[240px] flex-[1_1_220px] flex-col gap-7 border-r border-border bg-card px-5 py-7">
         <Logo size={30} wordmark />
+        <AppSwitcher />
         <nav aria-label="Main" className="flex flex-col gap-1 text-sm font-medium">
           {NAV.map((item) =>
             item.href ? (

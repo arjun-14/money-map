@@ -9,12 +9,13 @@ class PlaygroundStore:
     def __init__(self, con):
         self._db = con
 
-    def read(self) -> dict:
+    def read(self, session: str | None = None) -> dict:
         import duckdb
 
         try:
             rows = self._db.cursor().execute(
-                f"SELECT {', '.join(COLUMNS)}, currency FROM fct_playground_customers ORDER BY name"
+                f"SELECT {', '.join(COLUMNS)}, currency FROM fct_playground_customers WHERE session = ? ORDER BY name",
+                [session or ""],
             ).fetchall()
         except duckdb.CatalogException:
             rows = []

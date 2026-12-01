@@ -21,3 +21,5 @@ services:
         sync: false
       - key: WEB_URL
         sync: false
+      - key: CLEANUP_TOKEN # same value as the CLEANUP_TOKEN secret in GitHub, for the nightly cleanup
+        sync: false

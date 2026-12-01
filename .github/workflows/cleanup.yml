@@ -1,0 +1,24 @@
+# Nightly cleanup of visitor apps older than 24 hours (archives their Stripe product, deletes their test clocks).
+# Needs two repository secrets: API_URL (e.g. https://money-map-api.onrender.com, no trailing slash) and CLEANUP_TOKEN
+# (the same value as the CLEANUP_TOKEN env var on the API).
+name: Clean up visitor apps
+
+on:
+  schedule:
+    - cron: "17 3 * * *" # every night at 03:17 UTC
+  workflow_dispatch: {}
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Call the API (the free Render host can take about a minute to wake up)
+        env:
+          API_URL: ${{ secrets.API_URL }}
+          CLEANUP_TOKEN: ${{ secrets.CLEANUP_TOKEN }}
+        run: |
+          curl --fail --silent --show-error \
+            --retry 5 --retry-delay 30 --retry-all-errors --max-time 120 \
+            -X POST "$API_URL/admin/cleanup" \
+            -H "Authorization: Bearer $CLEANUP_TOKEN"

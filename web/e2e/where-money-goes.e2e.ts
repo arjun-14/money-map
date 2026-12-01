@@ -7,16 +7,45 @@ test.setTimeout(3 * 60_000);
 
 type Txn = { id: string; type: string; reporting_category: string; amount: number; fee: number; net: number; created: number };
 
-function stripeBalanceTransactions(): Txn[] {
-  const rows: Txn[] = [];
+function stripeList<T>(...args: string[]): T[] {
+  const rows: T[] = [];
   let after: string | undefined;
   for (;;) {
-    const args = ["balance_transactions", "list", "--limit", "100", ...(after ? ["--starting-after", after] : [])];
-    const page = JSON.parse(execFileSync("stripe", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+    const page = JSON.parse(
+      execFileSync("stripe", [...args, "--limit", "100", ...(after ? ["--starting-after", after] : [])], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }),
+    );
     rows.push(...page.data);
     if (!page.has_more) return rows;
     after = page.data[page.data.length - 1].id;
   }
+}
+
+/**
+ * The sandbox has one ledger for everyone. Visitors' apps (created on /create) have their own screens, so the
+ * SafePlate screen must not count their charges. A visitor's test clocks carry their session in the name:
+ * "Money Map run <id>@mm_… <lane>" and "Money Map upgrade <id> mm_…". Found from Stripe, not from the app.
+ */
+function visitorBalanceTransactionIds(): Set<string> {
+  const clocks = stripeList<{ id: string; name: string }>("test_helpers", "test_clocks", "list").filter(
+    (c) => /@mm_/.test(c.name ?? "") || /^Money Map upgrade \S+ mm_/.test(c.name ?? ""),
+  );
+  const ids = new Set<string>();
+  for (const clock of clocks) {
+    for (const customer of stripeList<{ id: string }>("customers", "list", "--test-clock", clock.id)) {
+      for (const charge of stripeList<{ balance_transaction: string | null }>("charges", "list", "--customer", customer.id)) {
+        if (charge.balance_transaction) ids.add(charge.balance_transaction);
+      }
+    }
+  }
+  return ids;
+}
+
+function stripeBalanceTransactions(): Txn[] {
+  const visitors = visitorBalanceTransactionIds();
+  return stripeList<Txn>("balance_transactions", "list").filter((t) => !visitors.has(t.id));
 }
 
 const monthOf = (unix: number) => new Date(unix * 1000).toISOString().slice(0, 7);

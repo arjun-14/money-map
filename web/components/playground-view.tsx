@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { useApp } from "@/components/use-app";
 import { formatMoney } from "@/lib/money";
 import {
   LEAVE_SHARE,
@@ -51,6 +52,7 @@ function Rows({ column, currency, estimated, accent }: { column: Column; currenc
 }
 
 export function PlaygroundView() {
+  const app = useApp();
   const [data, setData] = useState<{ currency: string; customers: PlaygroundCustomer[] } | null>(null);
   const [live, setLive] = useState<Plan[]>([]);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -85,7 +87,8 @@ export function PlaygroundView() {
   const yearly = year ?? defaultYearly(month);
   const liveMonth = live.find((p) => p.interval === "month")?.amount;
   const liveYear = live.find((p) => p.interval === "year")?.amount;
-  const seeded = liveMonth === 900 && liveYear === 9000;
+  // "Restore" goes back to the prices the app began with: $9 and $90 for SafePlate, the visitor's own for their app.
+  const atOriginal = liveMonth === app.original.month && (liveYear === (app.original.year ?? app.original.month * 10));
 
   const change = useCallback(async (path: string, body?: object) => {
     setBusy(true);
@@ -120,7 +123,7 @@ export function PlaygroundView() {
       <div>
         <div className="text-[13px] font-semibold text-muted-foreground">Pricing playground</div>
         <h1 className="mt-1.5 text-[32px] font-extrabold tracking-[-0.03em]" data-testid="headline">
-          What if SafePlate cost ${month}?
+          What if {app.brand} cost ${month}?
         </h1>
       </div>
 
@@ -161,7 +164,7 @@ export function PlaygroundView() {
           <section className="flex flex-col gap-[18px] rounded-card border border-border bg-card p-7">
             <div className="flex flex-wrap items-baseline justify-between gap-3">
               <label htmlFor="monthly" className="font-bold">
-                Monthly price for SafePlate Pro
+                Monthly price for {app.brand === "SafePlate" ? "SafePlate Pro" : app.brand}
               </label>
               <span className="font-mono text-[28px] text-accent-text" data-testid="monthly-label">${month}</span>
             </div>
@@ -238,14 +241,14 @@ export function PlaygroundView() {
               </div>
             </div>
             <div className="flex flex-wrap gap-2.5">
-              {!seeded && (
+              {!atOriginal && (
                 <Button
                   onClick={() => change("prices/restore")}
                   disabled={busy}
                   variant="outline"
                   className="h-auto rounded-xl px-[18px] py-[13px] text-sm font-bold"
                 >
-                  Restore $9 and $90
+                  Restore {dollars(app.original.month)} and {dollars(app.original.year ?? app.original.month * 10)}
                 </Button>
               )}
               <Button

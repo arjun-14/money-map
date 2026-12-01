@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { useApp } from "@/components/use-app";
 import { formatMoney, keepRate } from "@/lib/money";
 import { shortDate, shortDateUtc, type Payment } from "@/lib/payment";
 import { saveLastPayment } from "@/lib/last-payment";
@@ -82,6 +83,7 @@ function Step({
 
 export function PaymentView({ sessionId }: { sessionId: string | null }) {
   const state = usePayment(sessionId);
+  const app = useApp();
 
   if (state.kind === "waiting") {
     return (
@@ -109,9 +111,9 @@ export function PaymentView({ sessionId }: { sessionId: string | null }) {
     <>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <div className="text-[13px] font-semibold text-muted-foreground">SafePlate · first payment</div>
+          <div className="text-[13px] font-semibold text-muted-foreground">{app.brand} · first payment</div>
           <h1 className="mt-1.5 text-[32px] font-extrabold tracking-[-0.03em]">
-            {name} just subscribed to SafePlate Pro
+            {name} just subscribed to {app.brand === "SafePlate" ? "SafePlate Pro" : app.brand}
           </h1>
         </div>
         <span className="rounded-full bg-success-bg px-3 py-1.5 text-[13px] font-semibold text-success">

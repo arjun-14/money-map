@@ -2,6 +2,7 @@
 -- A payment "failed" when its first attempt did not work: Stripe tried more than once, or it is still
 -- unpaid after trying. It "recovered" when a later attempt got paid.
 select
+    coalesce(session, '') as session,
     invoice_id,
     customer_id,
     status,

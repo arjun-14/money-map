@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { ExploreLink } from "@/components/explore-link";
 import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { WelcomeChips } from "@/components/welcome-chips";
@@ -30,8 +31,7 @@ export default function Welcome() {
         </div>
 
         <div className="flex flex-wrap gap-5">
-          <Link
-            href="/pricing"
+          <ExploreLink
             className="card-interactive group flex min-w-0 flex-[1_1_380px] flex-col gap-4 rounded-[24px] border-2 border-primary bg-card p-[30px] shadow-[0_8px_24px_rgba(79,70,229,0.10)]"
           >
             <span className="self-start rounded-full bg-accent-tint px-2.5 py-[5px] text-xs font-bold text-accent-tint-text">
@@ -50,11 +50,11 @@ export default function Welcome() {
             <span className="mt-1 self-start rounded-xl bg-primary px-5 py-[13px] text-[15px] font-bold text-primary-foreground transition group-hover:brightness-110">
               Start the tour →
             </span>
-          </Link>
+          </ExploreLink>
 
-          <div
-            aria-disabled="true"
-            className="flex min-w-0 flex-[1_1_380px] flex-col gap-4 cursor-not-allowed rounded-[24px] border border-border bg-card p-[30px]"
+          <Link
+            href="/create"
+            className="card-interactive group flex min-w-0 flex-[1_1_380px] flex-col gap-4 rounded-[24px] border border-border bg-card p-[30px]"
           >
             <div className="flex items-center justify-between">
               <div className="flex size-[52px] items-center justify-center rounded-[14px] bg-subtle">
@@ -63,7 +63,6 @@ export default function Welcome() {
                   <path d="M5 12h14" />
                 </svg>
               </div>
-              <span className="rounded-full bg-subtle px-2.5 py-[5px] text-xs font-bold text-body">Coming soon</span>
             </div>
             <div>
               <div className="text-[22px] font-extrabold tracking-[-0.02em]">Create your own app</div>
@@ -71,10 +70,10 @@ export default function Welcome() {
                 Name your idea and set a price. Money Map will create it in the sandbox and run every screen on it.
               </div>
             </div>
-            <span className="mt-1 self-start rounded-xl border border-border px-5 py-3 text-[15px] font-bold text-muted-foreground">
+            <span className="mt-1 self-start rounded-xl border border-border px-5 py-3 text-[15px] font-bold text-foreground transition group-hover:bg-subtle">
               Build mine →
             </span>
-          </div>
+          </Link>
         </div>
       </div>
     </div>

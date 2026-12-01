@@ -10,6 +10,8 @@ export type Plan = {
 export type PlanCatalog = {
   product: { name: string; description: string | null };
   plans: Plan[];
+  /** A visitor's app only: the prices it was created with, so the playground can restore them. */
+  original?: { month: number; year: number | null };
 };
 
 /** What paying yearly saves compared with twelve monthly payments. */

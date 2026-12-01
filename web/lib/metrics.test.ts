@@ -65,6 +65,14 @@ describe("headline", () => {
     const grown = [december, month({ month: "2027-01", starting_mrr: 2550, new_mrr: 900, mrr: 3450 })];
     expect(headline(grown, 1, "usd")).toBe("SafePlate grew 35.3% this month");
   });
+
+  it("names the visitor's own app instead of SafePlate", () => {
+    const grown = [december, month({ month: "2027-01", starting_mrr: 2550, new_mrr: 900, mrr: 3450 })];
+    expect(headline(run, 0, "usd", "TaskTide")).toBe("TaskTide starts with $25.50 a month");
+    expect(headline(run, 1, "usd", "TaskTide")).toBe("TaskTide's MRR held steady this month");
+    expect(headline(run, 2, "usd", "TaskTide")).toBe("TaskTide shrank 35.3% this month");
+    expect(headline(grown, 1, "usd", "TaskTide")).toBe("TaskTide grew 35.3% this month");
+  });
 });
 
 describe("MRR change", () => {

@@ -26,6 +26,7 @@ from api.gateway import (
     UpgradeLine,
     UpgradePreview,
     UpgradeSetup,
+    VisitorApp,
 )
 from api.main import create_app
 
@@ -62,8 +63,9 @@ class FakeRunCustomer:
     the invoice open after attempt 1 with a next attempt scheduled. A good card by then pays it
     (attempt 2); a card that still declines makes Stripe cancel the subscription."""
 
-    def __init__(self, name: str, interval: str):
+    def __init__(self, name: str, interval: str, key: str | None = None):
         self.name, self.interval = name, interval
+        self.key = key or name  # unique across visitors: ids must not collide in the one shared sandbox
         self.time = DEC_1_2026
         self.card_declines = False
         self.status = "active"
@@ -73,13 +75,13 @@ class FakeRunCustomer:
 
     def _paid(self, index: int, at: int, amount: int, attempts: int) -> RunInvoice:
         fee = stripe_fee(amount)
-        return RunInvoice(f"in_{self.name}_{index}", amount, "usd", "paid", at, attempts, None, fee, amount - fee)
+        return RunInvoice(f"in_{self.key}_{index}", amount, "usd", "paid", at, attempts, None, fee, amount - fee)
 
     def _bill(self, at: int) -> None:
         amount, n = PRICE[self.interval], len(self.invoices)
         if self.card_declines:
             retry = at + RETRY_AFTER
-            self.invoices.append(RunInvoice(f"in_{self.name}_{n}", amount, "usd", "failed", at, 1, retry, 0, 0))
+            self.invoices.append(RunInvoice(f"in_{self.key}_{n}", amount, "usd", "failed", at, 1, retry, 0, 0))
         else:
             self.invoices.append(self._paid(n, at, amount, 1))
 
@@ -110,6 +112,14 @@ class FakeStripe:
         self.checkouts: list[dict] = []
         self.deleted_runs: list[str] = []
         self.balance_txns: list[BalanceTxn] = []
+        self.app_catalogs: dict[str, PlanCatalog] = {}
+        self.run_sessions: list[str | None] = []
+        self.clock_time = 1_800_000_000  # "now" for the app and the fake alike, so tests can move time
+        self.app_created: dict[str, int] = {}
+        self.app_originals: dict[str, dict] = {}
+        self.deleted_sessions: list[str] = []
+        self.upgrade_sessions: list[str] = []
+        self.deleted_upgrade_sessions: list[str] = []
         self.payouts: list[PayoutRecord] = []
         # Yearly listed first on purpose: the API, not Stripe's ordering, decides display order.
         self.catalog = PlanCatalog(
@@ -121,12 +131,43 @@ class FakeStripe:
             ],
         )
 
-    def list_plans(self) -> PlanCatalog:
+    def list_plans(self, session: str | None = None) -> PlanCatalog:
+        if session is not None:
+            if session not in self.app_catalogs:
+                raise ProductNotSeeded()
+            return self.app_catalogs[session]
         if self.catalog is None:
             raise ProductNotSeeded()
         return self.catalog
 
-    def set_prices(self, month: int, year: int) -> PlanCatalog:
+    def create_app(self, session: str, name: str, month: int, yearly: bool) -> PlanCatalog:
+        amounts = [("month", month)] + ([("year", month * 10)] if yearly else [])
+        self.app_catalogs[session] = PlanCatalog(
+            name, None, [Plan(f"price_{session}_{i}_{a}", i, a, "usd") for i, a in amounts]
+        )
+        self.app_created[session] = self.clock_time
+        self.app_originals[session] = {"month": month, "year": month * 10}
+        return self.app_catalogs[session]
+
+    def list_visitor_apps(self) -> list[VisitorApp]:
+        return [VisitorApp(s, self.app_created[s]) for s in self.app_catalogs]
+
+    def delete_visitor_data(self, session: str) -> None:
+        """Archive the app's product and prices and delete its test clocks, as the real gateway does."""
+        self.app_catalogs.pop(session, None)
+        self.deleted_sessions.append(session)
+
+    def original_prices(self, session: str) -> dict:
+        return self.app_originals[session]
+
+    def set_prices(self, month: int, year: int, session: str | None = None) -> PlanCatalog:
+        if session is not None:
+            current = self.app_catalogs[session]
+            self.app_catalogs[session] = PlanCatalog(
+                current.product_name, current.product_description,
+                [Plan(f"price_{session}_{i}_{a}", i, a, "usd") for i, a in (("month", month), ("year", year))],
+            )
+            return self.app_catalogs[session]
         if self.catalog is None:
             raise ProductNotSeeded()
         self.catalog = PlanCatalog(
@@ -136,14 +177,19 @@ class FakeStripe:
         return self.catalog
 
     # Scenario runs: one test clock per customer lane.
-    def create_run_clocks(self, run_id: str, lanes: list[dict]) -> list[RunLane]:
-        self.run_customers = {}
+    def create_run_clocks(self, run_id: str, lanes: list[dict], session: str | None = None) -> list[RunLane]:
+        self.run_sessions.append(session)
+        if getattr(self, "run_customers", None) is None:
+            self.run_customers = {}
+        self.customer_runs = getattr(self, "customer_runs", {})
+        if session is None:  # "the latest run" is SafePlate's: visitors' runs are always asked for by id
+            self.latest_run = run_id
         handles = []
         for lane in lanes:
-            self.run_customers[f"cus_{lane['name']}"] = FakeRunCustomer(lane["name"], lane["interval"])
-            handles.append(
-                RunLane(lane["name"], lane["interval"], f"clock_{lane['name']}", f"cus_{lane['name']}", f"sub_{lane['name']}")
-            )
+            key = f"{session}_{lane['name']}" if session else lane["name"]
+            self.run_customers[f"cus_{key}"] = FakeRunCustomer(lane["name"], lane["interval"], key)
+            self.customer_runs[f"cus_{key}"] = run_id
+            handles.append(RunLane(lane["name"], lane["interval"], f"clock_{key}", f"cus_{key}", f"sub_{key}"))
         return handles
 
     def apply_card_fail(self, customer_id: str) -> None:
@@ -159,12 +205,15 @@ class FakeStripe:
         customer = self.run_customers[subscription_id.replace("sub_", "cus_")]
         customer.status, customer.canceled_at = "canceled", customer.time
 
-    def read_run_metrics(self) -> RunMetrics:
-        """The latest run's subscriptions and invoices, shaped like what the real gateway reads."""
+    def read_run_metrics(self, run_id: str | None = None) -> RunMetrics:
+        """One run's subscriptions and invoices (the latest when none is named), shaped like the real gateway's."""
         subscriptions, invoices, lines = [], [], []
-        for customer_id, c in getattr(self, "run_customers", {}).items():
+        run_id = run_id or getattr(self, "latest_run", None)
+        for customer_id, c in (getattr(self, "run_customers", None) or {}).items():
+            if getattr(self, "customer_runs", {}).get(customer_id) != run_id:
+                continue
             subscriptions.append(MetricSubscription(
-                f"sub_{c.name}", customer_id, c.name, c.status, c.interval, PRICE[c.interval], "usd",
+                f"sub_{c.key}", customer_id, c.name, c.status, c.interval, PRICE[c.interval], "usd",
                 DEC_1_2026, c.canceled_at, c.time,
             ))
             for inv in c.invoices:
@@ -196,10 +245,14 @@ class FakeStripe:
 
     # Upgrade demo. The math is Stripe's, to the second, and matches what the sandbox returned:
     # upgrading at noon on Dec 14 credits 508 and charges 8667 (total 8159).
-    def delete_upgrade_clocks(self) -> None:
+    def delete_upgrade_clocks(self, session: str | None = None) -> None:
         self.upgrade_clocks_deleted = getattr(self, "upgrade_clocks_deleted", 0) + 1
+        if session:
+            self.deleted_upgrade_sessions.append(session)
 
-    def create_upgrade_customer(self, upgrade_id: str) -> UpgradeSetup:
+    def create_upgrade_customer(self, upgrade_id: str, session: str | None = None) -> UpgradeSetup:
+        if session:
+            self.upgrade_sessions.append(session)
         self.upgrade_applied: list[int] = []
         self.upgrade_clock_time = DEC_1_2026
         return UpgradeSetup("Priya", f"clock_{upgrade_id}", f"cus_{upgrade_id}", f"sub_{upgrade_id}", f"si_{upgrade_id}")
@@ -225,15 +278,23 @@ class FakeStripe:
         fee = stripe_fee(total)
         return UpgradeInvoice("in_upgrade", lines, total, "usd", "paid", fee, total - fee)
 
-    def list_balance_transactions(self) -> list[BalanceTxn]:
+    def list_balance_transactions(
+        self, only_customers: set[str] | None = None, exclude_customers: set[str] | None = None
+    ) -> list[BalanceTxn]:
+        """The one shared ledger. `txn_customers` says whose charge a transaction is, when it is a customer's."""
+        owner = getattr(self, "txn_customers", {})
+        if only_customers is not None:
+            return [t for t in self.balance_txns if owner.get(t.txn_id) in only_customers]
+        if exclude_customers:
+            return [t for t in self.balance_txns if owner.get(t.txn_id) not in exclude_customers]
         return list(self.balance_txns)
 
     def list_payouts(self) -> list[PayoutRecord]:
         return list(self.payouts)
 
-    def create_checkout_session(self, price_id: str, success_url: str, cancel_url: str) -> str:
+    def create_checkout_session(self, price_id: str, success_url: str, cancel_url: str, session: str | None = None) -> str:
         self.checkouts.append(
-            {"price_id": price_id, "success_url": success_url, "cancel_url": cancel_url}
+            {"price_id": price_id, "success_url": success_url, "cancel_url": cancel_url, "session": session}
         )
         return "https://checkout.stripe.test/c/pay/cs_test_abc"
 

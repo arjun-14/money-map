@@ -1,5 +1,6 @@
 -- One row per payout: the bank transfer that bundles balance transactions together.
 select
+    coalesce(session, '') as session,
     payout_id,
     amount,
     currency,

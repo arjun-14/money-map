@@ -48,14 +48,14 @@ function before(months: MetricsMonth[], index: number): MetricsMonth | null {
 }
 
 /** "SafePlate grew 12.8% this month". The first month has nothing to compare with. */
-export function headline(months: MetricsMonth[], index: number, currency: string): string {
+export function headline(months: MetricsMonth[], index: number, currency: string, app = "SafePlate"): string {
   const now = months[index];
   const prev = before(months, index);
-  if (!prev) return `SafePlate starts with ${formatMoney(now.mrr, currency)} a month`;
-  if (prev.mrr === 0) return `SafePlate is at ${formatMoney(now.mrr, currency)} a month`;
+  if (!prev) return `${app} starts with ${formatMoney(now.mrr, currency)} a month`;
+  if (prev.mrr === 0) return `${app} is at ${formatMoney(now.mrr, currency)} a month`;
   const change = ((now.mrr - prev.mrr) / prev.mrr) * 100;
-  if (Math.abs(change) < 0.05) return "SafePlate's MRR held steady this month";
-  return `SafePlate ${change > 0 ? "grew" : "shrank"} ${Math.abs(change).toFixed(1)}% this month`;
+  if (Math.abs(change) < 0.05) return `${app}'s MRR held steady this month`;
+  return `${app} ${change > 0 ? "grew" : "shrank"} ${Math.abs(change).toFixed(1)}% this month`;
 }
 
 /** "+$153.00 vs October", or what the first month starts from. */

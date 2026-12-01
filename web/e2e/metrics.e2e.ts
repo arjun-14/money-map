@@ -37,7 +37,7 @@ function stripe<T>(...args: string[]): T[] {
 /** The customers of the newest "Money Map run" test clocks. */
 function latestRunCustomers(): string[] {
   const prefix = "Money Map run ";
-  const clocks = stripe<{ id: string; name: string; created: number }>("test_helpers", "test_clocks", "list").filter((c) => c.name?.startsWith(prefix));
+  const clocks = stripe<{ id: string; name: string; created: number }>("test_helpers", "test_clocks", "list").filter((c) => c.name?.startsWith(prefix) && !c.name.slice(prefix.length).split(" ")[0].includes("@")); // a visitor's run is "id@session"
   const runOf = (c: { name: string }) => c.name.slice(prefix.length).split(" ")[0];
   const newest = runOf([...clocks].sort((a, b) => b.created - a.created)[0]);
   return clocks

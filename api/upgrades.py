@@ -37,9 +37,10 @@ class UpgradeStore:
 
     def create(self, upgrade_id: str, setup: UpgradeSetup) -> None:
         self.con.execute(
-            "INSERT INTO upgrades (upgrade_id, customer_name, clock_id, customer_id, subscription_id, item_id, status) "
-            "VALUES (?, ?, ?, ?, ?, ?, 'ready')",
-            [upgrade_id, setup.customer_name, setup.clock_id, setup.customer_id, setup.subscription_id, setup.item_id],
+            "INSERT INTO upgrades (upgrade_id, customer_name, clock_id, customer_id, subscription_id, item_id, status, session) "
+            "VALUES (?, ?, ?, ?, ?, ?, 'ready', ?)",
+            [upgrade_id, setup.customer_name, setup.clock_id, setup.customer_id, setup.subscription_id, setup.item_id,
+             setup.session],
         )
 
     def confirm(self, upgrade_id: str, day: int, result: dict) -> None:
@@ -48,22 +49,25 @@ class UpgradeStore:
             [day, json.dumps(result), upgrade_id],
         )
 
-    def last_id(self) -> str | None:
-        row = self.con.execute("SELECT upgrade_id FROM upgrades ORDER BY created_at DESC, rowid DESC LIMIT 1").fetchone()
+    def last_id(self, session: str | None = None) -> str | None:
+        row = self.con.execute(
+            "SELECT upgrade_id FROM upgrades WHERE session IS NOT DISTINCT FROM ? "
+            "ORDER BY created_at DESC, rowid DESC LIMIT 1", [session],
+        ).fetchone()
         return row[0] if row else None
 
     def get(self, upgrade_id: str) -> dict | None:
         row = self.con.execute(
-            "SELECT customer_name, clock_id, customer_id, subscription_id, item_id, status, day, result_json "
+            "SELECT customer_name, clock_id, customer_id, subscription_id, item_id, status, day, result_json, session "
             "FROM upgrades WHERE upgrade_id = ?", [upgrade_id],
         ).fetchone()
         if row is None:
             return None
-        name, clock, customer, sub, item, status, day, result = row
+        name, clock, customer, sub, item, status, day, result, session = row
         return {
             "upgrade_id": upgrade_id, "customer_name": name, "status": status, "day": day,
             "result": json.loads(result) if result else None,
-            "setup": UpgradeSetup(name, clock, customer, sub, item),
+            "setup": UpgradeSetup(name, clock, customer, sub, item, session),
         }
 
 

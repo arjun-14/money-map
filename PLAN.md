@@ -17,7 +17,7 @@ The pretend SaaS is **SafePlate**, an allergen classifier built at TIDALHACK:26.
 - We can stop after any slice and still have a demo.
 - Before a slice is called done, its flow runs in a real browser (`make e2e`, Playwright against a real sandbox payment), and any fee or net shown is compared with `stripe balance_transactions retrieve`. From slice 2 on, the same test also runs against the deployed site.
 
-**Status:** slices 1 to 4 are done and deployed (slices 3 and 4 on 2026-12-01). Slice 5 is done and checked locally; pushed for deploy, live check pending. The slice 5 follow-up (card fails, then recovers) and slice 6 are done and checked locally, not deployed yet.
+**Status:** slices 1 to 4 are done and deployed (slices 3 and 4 on 2026-12-01). Slice 5 is done and checked locally; pushed for deploy, live check pending. The slice 5 follow-up (card fails, then recovers), slices 6 and 7 and slice 8 are done and checked locally, not deployed yet.
 
 ## Stack
 
@@ -250,7 +250,9 @@ Notes:
 - Key permissions: the API key now also needs Prices (write) (see `.env.example`). Render's key needs the same before deploy.
 - Tests: 21 new Python tests (API, dbt mart, gateway with real-shaped objects, guard), 9 new frontend unit tests, 7 Playwright tests, all passing (about 30 seconds). Slider to screen: 77 to 184 ms across runs.
 
-## Slice 8 (days 13 to 14): Create your own app
+## Slice 8 (days 13 to 14): Create your own app (done locally, deploy pending)
+
+Design: `design/CreateApp.dc.html`.
 
 Build:
 - No login. Each visitor gets an anonymous session ID stored in the browser.
@@ -260,9 +262,20 @@ Build:
 - Never ask visitors for their own Stripe keys.
 
 Done when:
-- [ ] Two browsers creating different apps never see each other's data.
-- [ ] A created app works on every screen, from subscribe to pricing playground.
-- [ ] The cleanup job removes test data older than 24 hours.
+- [x] Two browsers creating different apps never see each other's data. (Playwright, three separate browser contexts on the real sandbox: TaskTide and Lumen each saw only their own name and prices, the API returned each its own app, and a visitor with no app still saw SafePlate.)
+- [x] A created app works on every screen, from subscribe to pricing playground. (Real sandbox: a $8 subscription showed a 53 cent fee and $7.47 net, equal to Stripe's balance transaction; a full year on "Helio" gave $272.00 charged and $15.34 fees on the time machine, metrics, playground and money flow, equal to Stripe's own charges. The upgrade demo was checked up to the preview, not the confirm.)
+- [x] The cleanup job removes test data older than 24 hours. (The real cleanup code, run with the clock moved 2 days on, archived all 8 test apps and deleted every visitor test clock; SafePlate's product, prices and clocks were untouched. The GitHub schedule and the token endpoint are covered by unit tests only until deployed.)
+
+Notes:
+- Session: a `mm_session` cookie (`mm_` plus 22 letters and digits, kept 24 hours, mirrored in localStorage). Browser calls go through the Next `/api/*` rewrite, which forwards it; server components read it and pass it to `getPlans(session)` so it is part of the cache key. No cookie means SafePlate. The cookie is only set once the app exists, and a returning visitor reuses their id, so the daily limit follows them.
+- Tagging: Product and Prices carry `metadata.session`; the Product also remembers its first prices (`month`, `year`) so Restore works. Run clocks are named `<run>@<session> <lane>` and upgrade clocks end with the session, so cleanup and "SafePlate's latest run" never mix them up. DuckDB: a `session` column on runs, upgrades, payments and every `raw_*` table (`''` is SafePlate); the dbt marts group by it.
+- Shared ledger: a balance transaction has no owner, so every customer made for a visitor is written to `visitor_customers`. A visitor's ingest reads only those customers' charges; SafePlate's ingest drops them. Visitors have no payouts (Stripe pays out the whole account), so their money is "on the way". Limit: if the free host wipes DuckDB, charges from visitors already cleaned up reappear in SafePlate's flow, and a visitor's checkout customer is only claimed by the webhook.
+- Limits (in memory): 3 apps a day per visitor, 3 time machine years an hour (SafePlate unlimited), 10 price changes an hour (SafePlate has its own), and at most 25 live apps in the sandbox. Making a new app removes the old one first and still counts against the day.
+- Cleanup: `POST /admin/cleanup` with `Bearer $CLEANUP_TOKEN` (closed if unset); also runs when an app is created. Expired apps are found from Stripe (Product created more than 24 hours ago), so a wiped database cannot hide one. It archives the Product and Prices (Stripe will not delete a Product with Prices), deletes the test clocks, and deletes the saved rows. `.github/workflows/cleanup.yml` calls it nightly at 03:17 UTC and retries while the free host wakes up.
+- Screens: `/create` (slider $5 to $20 to match the API, the mockup has $3 to $30), a sidebar block with the app name and "Back to SafePlate", and the app name in place of "SafePlate" on every screen. An app that expired shows a note and a link to create a new one.
+- Key permissions: the API key now also needs Products (write). Render's key needs the same before deploy, plus `CLEANUP_TOKEN` there and `API_URL` and `CLEANUP_TOKEN` as GitHub secrets.
+- Found on the real sandbox: expanding the source of every balance transaction made SafePlate's refresh take over 2 minutes, so the ledger split looks up the visitors' charges instead. The where-money-goes spec now leaves visitors' charges out of its Stripe totals.
+- Tests: 73 new Python tests (179 in all), 22 new web unit tests (98 in all), 5 new Playwright tests (the full-year one takes about 4 minutes).
 
 ## Slice 9 (days 15 to 16): Polish and demo
 

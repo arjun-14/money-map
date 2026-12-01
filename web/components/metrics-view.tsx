@@ -4,6 +4,7 @@ import { ChevronDown } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { useApp } from "@/components/use-app";
 import { formatMoney } from "@/lib/money";
 import {
   CHART,
@@ -78,6 +79,7 @@ function MrrChart({ metrics, selected }: { metrics: Metrics; selected: string })
 }
 
 export function MetricsView() {
+  const app = useApp();
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [month, setMonth] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -143,7 +145,7 @@ export function MetricsView() {
             Founder metrics{current ? ` · ${longMonth(current.month)}` : ""}
           </div>
           <h1 className="mt-1.5 text-[32px] font-extrabold tracking-[-0.03em]" data-testid="headline">
-            {current && metrics ? headline(metrics.months, index, currency) : "How is SafePlate doing?"}
+            {current && metrics ? headline(metrics.months, index, currency, app.brand) : `How is ${app.brand} doing?`}
           </h1>
         </div>
         <div className="flex items-center gap-2.5">
@@ -223,7 +225,7 @@ export function MetricsView() {
 
           <section className="rounded-card border border-border bg-card px-7 py-6" aria-label="MRR over the year">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <div className="font-bold">MRR over SafePlate&apos;s year</div>
+              <div className="font-bold">MRR over {app.brand}&apos;s year</div>
               <div className="text-[13px] text-muted-foreground">From test clock data</div>
             </div>
             <MrrChart metrics={metrics} selected={current.month} />

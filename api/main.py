@@ -1,15 +1,17 @@
+import hmac
 import threading
 import time
-from collections import deque
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 import stripe as stripe_lib
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field, StrictInt
 
 import re
 
+from api.cleanup import cleanup_expired, remove_visitor
 from api.db import connect
+from api.limits import Limiter
 from api.flow import STEPS, FlowStore, build_models
 from api.ingest import ingest
 from api.metrics import MetricsStore
@@ -19,6 +21,28 @@ from api.gateway import PaymentNotFound, ProductNotSeeded
 from api.upgrades import (
     FIRST_DAY, LAST_DAY, AlreadyUpgraded, UpgradeStore, confirm_upgrade, new_upgrade_id, proration_date, public,
 )
+
+
+SESSION_COOKIE = "mm_session"
+SESSION_FORMAT = re.compile(r"mm_[A-Za-z0-9]{22}")
+
+
+class AppRequest(BaseModel):
+    """A visitor's own app: a name, a monthly price in whole dollars, and an optional yearly plan at 10x."""
+
+    name: str = Field(min_length=1, max_length=30)
+    month: StrictInt = Field(ge=500, le=2000, multiple_of=100)
+    yearly: bool = True
+
+
+def current_session(request: Request) -> str | None:
+    """Who is asking. No cookie means the SafePlate demo; a cookie must look like an id we minted."""
+    value = request.cookies.get(SESSION_COOKIE)
+    if value is None:
+        return None
+    if not SESSION_FORMAT.fullmatch(value):
+        raise HTTPException(status_code=400, detail="That session id is not valid.")
+    return value
 
 
 class CheckoutRequest(BaseModel):
@@ -39,8 +63,16 @@ class ConfirmUpgradeRequest(BaseModel):
     day: int
 
 
-def create_app(stripe, db_path: str, webhook_secret: str, web_url: str, run_executor=None, refresh_on_start: bool = False, price_changes_per_hour: int = 10) -> FastAPI:
+def create_app(
+    stripe, db_path: str, webhook_secret: str, web_url: str, run_executor=None, refresh_on_start: bool = False,
+    price_changes_per_hour: int = 10, now=time.time, apps_per_day: int = 3, runs_per_hour: int = 3,
+    max_live_apps: int = 25, cleanup_token: str | None = None,
+) -> FastAPI:
     app = FastAPI(title="Money Map API")
+    # What one visitor may create, counted per visitor (SafePlate's price changes share one allowance).
+    app_limit = Limiter(apps_per_day, 24 * 3600, now)
+    price_limit = Limiter(price_changes_per_hour, 3600, now)
+    run_limit = Limiter(runs_per_hour, 3600, now)
     web_url = web_url.rstrip("/")  # a URL pasted into a dashboard often ends in "/"
     con = connect(db_path)
     app.state.con = con  # so tests can close it: every open DuckDB file keeps its own worker threads
@@ -65,10 +97,12 @@ def create_app(stripe, db_path: str, webhook_secret: str, web_url: str, run_exec
             list(values.values()),
         )
 
-    def load_plans():
+    def load_plans(session: str | None = None):
         try:
-            return stripe.list_plans()
+            return stripe.list_plans(session) if session else stripe.list_plans()
         except ProductNotSeeded:
+            if session:
+                raise HTTPException(status_code=404, detail="You have not created an app yet.")
             raise HTTPException(
                 status_code=503, detail="No SafePlate product in Stripe. Run `make seed` first."
             )
@@ -78,23 +112,68 @@ def create_app(stripe, db_path: str, webhook_secret: str, web_url: str, run_exec
         return {"ok": True}
 
     @app.get("/plans")
-    def plans():
-        catalog = load_plans()
+    def plans(session: str | None = Depends(current_session)):
+        catalog = load_plans(session)
         order = {"month": 0, "year": 1}
         ordered = sorted(catalog.plans, key=lambda p: order.get(p.interval, 99))
-        return {
+        body = {
             "product": {
                 "name": catalog.product_name,
                 "description": catalog.product_description,
             },
             "plans": [asdict(p) for p in ordered],
         }
+        if session:  # so the playground can offer "restore" for an app whose first prices were not $9 and $90
+            body["original"] = stripe.original_prices(session)
+        return body
 
-    price_changes: deque[float] = deque()
-    price_lock = threading.Lock()
-
-    def set_prices(month: int, year: int):
+    @app.post("/apps")
+    def create_visitor_app(body: AppRequest, session: str | None = Depends(current_session)):
+        if session is None:
+            raise HTTPException(status_code=400, detail="Missing session.")
+        name = body.name.strip()
+        if not name:
+            raise HTTPException(status_code=422, detail="Give your app a name.")
+        try:  # expired apps make room first; a Stripe hiccup must never stop someone creating theirs
+            cleanup_expired(stripe, con.cursor(), now())
+        except Exception as e:  # noqa: BLE001
+            print(f"Could not clear expired apps: {e}")
+        live = {a.session for a in stripe.list_visitor_apps()}
+        if session not in live and len(live) >= max_live_apps:
+            raise HTTPException(
+                status_code=503, detail="The sandbox is full of other people's apps right now. Try again in a while."
+            )
+        if not app_limit.hit(session):
+            raise HTTPException(status_code=429, detail="You have made enough apps for today. Try again tomorrow.")
+        if session in live:  # one app per visitor: a new one starts fresh, so the old one goes first
+            remove_visitor(stripe, con.cursor(), session)
         try:
+            catalog = stripe.create_app(session, name, body.month, body.yearly)
+        except stripe_lib.PermissionError:
+            raise HTTPException(
+                status_code=502,
+                detail="The API's Stripe key cannot create apps. Give it Products (write) and Prices (write) in the Stripe Dashboard.",
+            )
+        return {"product": {"name": catalog.product_name}, "plans": [asdict(p) for p in catalog.plans]}
+
+    @app.post("/admin/cleanup")
+    def admin_cleanup(request: Request):
+        """The nightly job's door. Closed unless a token is configured and sent."""
+        given = request.headers.get("authorization", "")
+        if not cleanup_token or not hmac.compare_digest(given, f"Bearer {cleanup_token}"):
+            raise HTTPException(status_code=401, detail="Not allowed.")
+        with ingest_lock:
+            removed = cleanup_expired(stripe, con.cursor(), now())
+            if removed:
+                build_models(db_path)  # so no stale numbers outlive the rows they were built from
+        return {"removed": len(removed)}
+
+    def set_prices(month: int, year: int, session: str | None = None):
+        try:
+            if session:
+                if session not in {a.session for a in stripe.list_visitor_apps()}:
+                    raise HTTPException(status_code=404, detail="You have not created an app yet.")
+                return stripe.set_prices(month=month, year=year, session=session)
             return stripe.set_prices(month=month, year=year)
         except stripe_lib.PermissionError:
             raise HTTPException(
@@ -105,53 +184,57 @@ def create_app(stripe, db_path: str, webhook_secret: str, web_url: str, run_exec
             raise HTTPException(status_code=503, detail="No SafePlate product in Stripe. Run `make seed` first.")
 
     @app.post("/prices")
-    def change_prices(body: PricesRequest):
+    def change_prices(body: PricesRequest, session: str | None = Depends(current_session)):
         """Make these the live plans: Stripe makes a new Price and archives the old one. Anyone can press it, so it is limited."""
-        with price_lock:
-            now = time.monotonic()
-            while price_changes and now - price_changes[0] > 3600:
-                price_changes.popleft()
-            if len(price_changes) >= price_changes_per_hour:
-                raise HTTPException(status_code=429, detail="Too many price changes this hour. Try again later.")
-            price_changes.append(now)
-        return {"plans": [asdict(p) for p in set_prices(body.month, body.year).plans]}
+        if not price_limit.hit(session or ""):
+            raise HTTPException(status_code=429, detail="Too many price changes this hour. Try again later.")
+        return {"plans": [asdict(p) for p in set_prices(body.month, body.year, session).plans]}
 
     @app.post("/prices/restore")
-    def restore_prices():
-        """Back to the seeded $9 and $90. Never limited: it only switches an archived price back on."""
-        return {"plans": [asdict(p) for p in set_prices(**SEEDED_PRICES).plans]}
+    def restore_prices(session: str | None = Depends(current_session)):
+        """Back to the seeded $9 and $90, or the prices the visitor's app began with. Never limited: it only
+        switches an archived price back on."""
+        if not session:
+            return {"plans": [asdict(p) for p in set_prices(**SEEDED_PRICES).plans]}
+        original = stripe.original_prices(session) if session in {a.session for a in stripe.list_visitor_apps()} else None
+        if original is None:
+            raise HTTPException(status_code=404, detail="You have not created an app yet.")
+        year = original["year"] or original["month"] * 10
+        return {"plans": [asdict(p) for p in set_prices(original["month"], year, session).plans]}
 
     @app.post("/time-machine/runs")
-    def start_run(body: Scenario):
+    def start_run(body: Scenario, session: str | None = Depends(current_session)):
         scenario = body.model_dump()
         run_id = new_run_id()
         with start_lock:  # check and create together, so two quick clicks cannot both start
-            if runs.active_run_id():
+            if runs.active_run_id(session):
                 raise HTTPException(status_code=409, detail="A year is already running. Wait for it to finish.")
-            previous = runs.last_run_id()
-            runs.create(run_id, scenario)
+            if session and not run_limit.hit(session):
+                raise HTTPException(status_code=429, detail="That is enough years for now. Try again in a while.")
+            previous = runs.last_run_id(session)
+            runs.create(run_id, scenario, session)
         if previous:
             stripe.delete_run_clocks(previous)  # Deleting a clock deletes its customers too
-        run_executor(lambda: play_year(stripe, runs, run_id, scenario))
+        run_executor(lambda: play_year(stripe, runs, run_id, scenario, session=session))
         return {"run_id": run_id}
 
     @app.get("/time-machine/runs/latest")
-    def latest_run():
-        run_id = runs.last_run_id()
+    def latest_run(session: str | None = Depends(current_session)):
+        run_id = runs.last_run_id(session)
         if run_id is None:
             raise HTTPException(status_code=404, detail="Nothing played yet")
         return runs.get(run_id)
 
     @app.get("/time-machine/runs/{run_id}")
-    def get_run(run_id: str):
+    def get_run(run_id: str, session: str | None = Depends(current_session)):
         run = runs.get(run_id)
-        if run is None:
+        if run is None or runs.session_of(run_id) != session:  # someone else's run reads as missing
             raise HTTPException(status_code=404, detail="Run not found")
         return run
 
-    def load_upgrade(upgrade_id: str) -> dict:
+    def load_upgrade(upgrade_id: str, session: str | None) -> dict:
         upgrade = upgrades.get(upgrade_id)
-        if upgrade is None:
+        if upgrade is None or upgrade["setup"].session != session:  # someone else's reads as missing
             raise HTTPException(status_code=404, detail="Upgrade not found")
         return upgrade
 
@@ -161,53 +244,71 @@ def create_app(stripe, db_path: str, webhook_secret: str, web_url: str, run_exec
         return day
 
     @app.post("/upgrades")
-    def start_upgrade():
+    def start_upgrade(session: str | None = Depends(current_session)):
         """Set up one monthly customer on a fresh test clock. Replaces the previous demo."""
-        stripe.delete_upgrade_clocks()
+        if session:
+            # The demo moves a monthly customer to the yearly plan, so the app needs both.
+            if not any(p.interval == "year" for p in load_plans(session).plans):
+                raise HTTPException(
+                    status_code=409, detail="An upgrade needs a yearly plan, and your app only has a monthly one."
+                )
+        stripe.delete_upgrade_clocks(session) if session else stripe.delete_upgrade_clocks()
         upgrade_id = new_upgrade_id()
-        upgrades.create(upgrade_id, stripe.create_upgrade_customer(upgrade_id))
+        setup = stripe.create_upgrade_customer(upgrade_id, session) if session else stripe.create_upgrade_customer(upgrade_id)
+        if session and setup.session != session:
+            setup = replace(setup, session=session)
+        upgrades.create(upgrade_id, setup)
+        if session:
+            runs.remember_customers(session, [setup.customer_id])
         return public(upgrades.get(upgrade_id))
 
     @app.get("/upgrades/latest")
-    def latest_upgrade():
-        upgrade_id = upgrades.last_id()
+    def latest_upgrade(session: str | None = Depends(current_session)):
+        upgrade_id = upgrades.last_id(session)
         if upgrade_id is None:
             raise HTTPException(status_code=404, detail="No upgrade set up yet")
         return public(upgrades.get(upgrade_id))
 
     @app.get("/upgrades/{upgrade_id}/preview")
-    def preview_upgrade(upgrade_id: str, day: int):
-        upgrade = load_upgrade(upgrade_id)
+    def preview_upgrade(upgrade_id: str, day: int, session: str | None = Depends(current_session)):
+        upgrade = load_upgrade(upgrade_id, session)
         if upgrade["status"] != "ready":
             raise HTTPException(status_code=409, detail="This customer already upgraded.")
         return asdict(stripe.preview_upgrade(upgrade["setup"], proration_date(checked_day(day))))
 
     @app.post("/upgrades/{upgrade_id}/confirm")
-    def confirm_upgrade_route(upgrade_id: str, body: ConfirmUpgradeRequest):
+    def confirm_upgrade_route(upgrade_id: str, body: ConfirmUpgradeRequest, session: str | None = Depends(current_session)):
         day = checked_day(body.day)
         with upgrade_lock:  # two quick clicks must not both change the plan
-            upgrade = load_upgrade(upgrade_id)
+            upgrade = load_upgrade(upgrade_id, session)
             try:
                 result = confirm_upgrade(stripe, upgrades, upgrade, day)
             except AlreadyUpgraded:
                 raise HTTPException(status_code=409, detail="This customer already upgraded.")
-        return {**public(load_upgrade(upgrade_id)), "result": result}
+        return {**public(load_upgrade(upgrade_id, session)), "result": result}
 
     @app.post("/checkout")
-    def checkout(body: CheckoutRequest):
-        if body.price_id not in {p.price_id for p in load_plans().plans}:
-            raise HTTPException(status_code=400, detail="Not a SafePlate plan.")
+    def checkout(body: CheckoutRequest, session: str | None = Depends(current_session)):
+        try:
+            plans_on_sale = load_plans(session).plans
+        except HTTPException:
+            if session is None:
+                raise
+            plans_on_sale = []
+        if body.price_id not in {p.price_id for p in plans_on_sale}:
+            raise HTTPException(status_code=400, detail="Not one of this app's plans.")
         url = stripe.create_checkout_session(
             price_id=body.price_id,
             success_url=f"{web_url}/success?session_id={{CHECKOUT_SESSION_ID}}",
             cancel_url=f"{web_url}/pricing",
+            **({"session": session} if session else {}),
         )
         return {"url": url}
 
-    def refresh_flow() -> None:
-        """Copy Stripe's balance transactions into DuckDB, then rebuild the dbt models over them."""
+    def refresh_flow(session: str | None = None) -> None:
+        """Copy one app's Stripe data into DuckDB, then rebuild the dbt models over everything."""
         with ingest_lock:
-            ingest(stripe, con.cursor())
+            ingest(stripe, con.cursor(), session, runs.last_run_id(session))
             build_models(db_path)
 
     def refresh_at_start() -> None:
@@ -221,8 +322,8 @@ def create_app(stripe, db_path: str, webhook_secret: str, web_url: str, run_exec
         run_executor(refresh_at_start)
 
     @app.post("/ingest")
-    def run_ingest():
-        refresh_flow()
+    def run_ingest(session: str | None = Depends(current_session)):
+        refresh_flow(session)
         return {"ok": True}
 
     def checked_month(month: str) -> str:
@@ -231,28 +332,28 @@ def create_app(stripe, db_path: str, webhook_secret: str, web_url: str, run_exec
         return month
 
     @app.get("/flow/months")
-    def flow_months():
-        return {"months": flow.months()}
+    def flow_months(session: str | None = Depends(current_session)):
+        return {"months": flow.months(session)}
 
     @app.get("/flow")
-    def flow_for_month(month: str):
-        return flow.month(checked_month(month))
+    def flow_for_month(month: str, session: str | None = Depends(current_session)):
+        return flow.month(checked_month(month), session)
 
     @app.get("/flow/transactions")
-    def flow_transactions(month: str, step: str):
+    def flow_transactions(month: str, step: str, session: str | None = Depends(current_session)):
         if step not in STEPS:
             raise HTTPException(status_code=422, detail=f"Step must be one of {', '.join(STEPS)}.")
-        return flow.transactions(checked_month(month), step)
+        return flow.transactions(checked_month(month), step, session)
 
     @app.get("/metrics")
-    def founder_metrics():
+    def founder_metrics(session: str | None = Depends(current_session)):
         """Month by month for the latest time machine run, oldest first. Empty until a year has been played."""
-        return metrics.read()
+        return metrics.read(session)
 
     @app.get("/playground")
-    def pricing_playground():
+    def pricing_playground(session: str | None = Depends(current_session)):
         """The latest year's customers with their real charges. Empty until a year has been played."""
-        return playground.read()
+        return playground.read(session)
 
     @app.post("/webhooks/stripe")
     async def stripe_webhook(request: Request):
@@ -272,9 +373,16 @@ def create_app(stripe, db_path: str, webhook_secret: str, web_url: str, run_exec
             return {"received": True, "duplicate": True}
         if event["type"] != "checkout.session.completed":
             return {"received": True, "handled": False}
-        session_id = event["data"]["object"]["id"]
+        checkout = event["data"]["object"].to_dict()
+        session_id = checkout["id"]
         p = stripe.get_payment_details(session_id)
         save_payment(p)
+        # A visitor's checkout carries their session. Writing down the customer is how the ledger's charges are claimed.
+        visitor = (checkout.get("metadata") or {}).get("session")
+        if visitor and SESSION_FORMAT.fullmatch(visitor):
+            con.execute("UPDATE payments SET session = ? WHERE session_id = ?", [visitor, session_id])
+            if checkout.get("customer"):
+                runs.remember_customers(visitor, [checkout["customer"]])
         con.execute(
             "INSERT INTO stripe_events (event_id, type) VALUES (?, ?)",
             [event["id"], event["type"]],

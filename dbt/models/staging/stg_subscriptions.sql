@@ -1,6 +1,7 @@
 -- One row per subscription of the latest time machine run. Times are on the sandbox clock.
 -- `monthly_amount` is what the plan is worth per month: a yearly price divided by 12, rounded to a cent.
 select
+    coalesce(session, '') as session,
     subscription_id,
     customer_id,
     customer_name,

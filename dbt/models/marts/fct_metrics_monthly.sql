@@ -4,6 +4,7 @@
 -- Charged, fees and net come from the invoices' own balance transactions, never computed.
 with subs as (
     select
+        session,
         month,
         currency,
         sum(case when live_at_start then monthly_amount else 0 end) as starting_mrr,
@@ -15,11 +16,12 @@ with subs as (
         count(case when ended_in_month then 1 end) as cancelled_subscribers,
         count(case when live_at_end then 1 end) as active_subscribers
     from {{ ref('fct_subscription_months') }}
-    group by month, currency
+    group by session, month, currency
 ),
 
 invoices as (
     select
+        i.session,
         month,
         currency,
         sum(amount_paid) as charged,
@@ -27,11 +29,12 @@ invoices as (
         sum(net) as net,
         count(case when first_attempt_failed then 1 end) as failed_payments,
         count(case when recovered then 1 end) as recovered_payments
-    from {{ ref('stg_invoices') }}
-    group by month, currency
+    from {{ ref('stg_invoices') }} i
+    group by i.session, month, currency
 )
 
 select
+    subs.session,
     subs.month,
     subs.currency,
     subs.starting_mrr,
@@ -48,4 +51,4 @@ select
     coalesce(invoices.failed_payments, 0) as failed_payments,
     coalesce(invoices.recovered_payments, 0) as recovered_payments
 from subs
-left join invoices using (month, currency)
+left join invoices using (session, month, currency)

@@ -156,7 +156,7 @@ def test_two_live_subscriptions_for_one_customer_stop_the_build(ingested):
     con, db_path, stripe = ingested
     real = stripe.read_run_metrics()
     twin = dataclasses.replace(real.subscriptions[0], subscription_id="sub_twin")
-    stripe.read_run_metrics = lambda: RunMetrics([*real.subscriptions, twin], real.invoices, real.lines)
+    stripe.read_run_metrics = lambda run_id=None: RunMetrics([*real.subscriptions, twin], real.invoices, real.lines)
     ingest(stripe, con)
     con.close()
 
@@ -168,7 +168,7 @@ def test_an_invoice_whose_lines_do_not_add_up_stops_the_build(ingested):
     con, db_path, stripe = ingested
     real = stripe.read_run_metrics()
     short = dataclasses.replace(real.lines[0], amount=real.lines[0].amount - 1)
-    stripe.read_run_metrics = lambda: RunMetrics(real.subscriptions, real.invoices, [short, *real.lines[1:]])
+    stripe.read_run_metrics = lambda run_id=None: RunMetrics(real.subscriptions, real.invoices, [short, *real.lines[1:]])
     ingest(stripe, con)
     con.close()
 

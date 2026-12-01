@@ -51,20 +51,23 @@ class FlowStore:
         except duckdb.CatalogException:
             return []
 
-    def months(self) -> list[str]:
-        rows = self._query("SELECT DISTINCT month FROM fct_period_flow ORDER BY month DESC")
+    def months(self, session: str | None = None) -> list[str]:
+        rows = self._query(
+            "SELECT DISTINCT month FROM fct_period_flow WHERE session = ? ORDER BY month DESC", [session or ""]
+        )
         return [r[0] for r in rows]
 
-    def month(self, month: str) -> dict:
+    def month(self, month: str, session: str | None = None) -> dict:
         row = self._query(
             "SELECT currency, charged, fees, refunds, disputes, net, paid_out, on_the_way, "
             "charge_count, fee_count, refund_count, dispute_count, payout_count "
-            "FROM fct_period_flow WHERE month = ?",
-            [month],
+            "FROM fct_period_flow WHERE month = ? AND session = ?",
+            [month, session or ""],
         )
         payouts = self._query(
-            "SELECT payout_id, amount, arrival_date, status FROM fct_flow_payouts WHERE month = ? ORDER BY arrival_date",
-            [month],
+            "SELECT payout_id, amount, arrival_date, status FROM fct_flow_payouts "
+            "WHERE month = ? AND session = ? ORDER BY arrival_date",
+            [month, session or ""],
         )
         if not row:
             return {
@@ -82,11 +85,11 @@ class FlowStore:
             ],
         }
 
-    def transactions(self, month: str, step: str) -> dict:
+    def transactions(self, month: str, step: str, session: str | None = None) -> dict:
         rows = self._query(
             "SELECT txn_id, type, description, source_id, created, amount, currency "
-            "FROM fct_flow_transactions WHERE month = ? AND step = ? ORDER BY created, txn_id",
-            [month, step],
+            "FROM fct_flow_transactions WHERE month = ? AND step = ? AND session = ? ORDER BY created, txn_id",
+            [month, step, session or ""],
         )
         keys = ["txn_id", "type", "description", "source_id", "created", "amount", "currency"]
         items = [dict(zip(keys, r)) for r in rows]

@@ -18,6 +18,7 @@ lines as (
 )
 
 select
+    session,
     step,
     month,
     currency,

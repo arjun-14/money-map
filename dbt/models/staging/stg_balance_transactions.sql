@@ -1,5 +1,6 @@
 -- One row per Stripe balance transaction, with the UTC month it happened in.
 select
+    coalesce(session, '') as session,
     txn_id,
     type,
     category,

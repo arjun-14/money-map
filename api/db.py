@@ -30,9 +30,17 @@ def connect(path: str) -> duckdb.DuckDBPyConnection:
     con.execute(SCHEMA)
     con.execute(RUN_SCHEMA)
     con.execute(UPGRADE_SCHEMA)
+    con.execute(VISITOR_SCHEMA)
     con.execute(RAW_SCHEMA)
     # Databases created before the interval column existed (local dev) keep working.
     con.execute("ALTER TABLE payments ADD COLUMN IF NOT EXISTS interval VARCHAR")
+    # NULL means the SafePlate demo; a visitor's rows carry their session id.
+    con.execute("ALTER TABLE runs ADD COLUMN IF NOT EXISTS session VARCHAR")
+    con.execute("ALTER TABLE upgrades ADD COLUMN IF NOT EXISTS session VARCHAR")
+    con.execute("ALTER TABLE payments ADD COLUMN IF NOT EXISTS session VARCHAR")
+    # The raw copies carry whose they are: '' is SafePlate, anything else is a visitor's session id.
+    for table in ("raw_balance_transactions", "raw_payouts", "raw_subscriptions", "raw_invoices", "raw_invoice_lines"):
+        con.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS session VARCHAR DEFAULT ''")
     return con
 
 RUN_SCHEMA = """
@@ -56,6 +64,15 @@ CREATE TABLE IF NOT EXISTS run_months (
     currency VARCHAR NOT NULL,
     attempts INTEGER NOT NULL,
     PRIMARY KEY (run_id, lane, month)
+);
+"""
+
+# Stripe has one shared ledger, so a balance transaction cannot say which visitor it belongs to.
+# Every customer made for a visitor is written down here, and each charge is claimed through its customer.
+VISITOR_SCHEMA = """
+CREATE TABLE IF NOT EXISTS visitor_customers (
+    customer_id VARCHAR PRIMARY KEY,
+    session VARCHAR NOT NULL
 );
 """
 

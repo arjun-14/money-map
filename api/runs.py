@@ -74,11 +74,22 @@ class RunStore:
         request threads each get their own short-lived cursor."""
         return self._db.cursor()
 
-    def create(self, run_id: str, scenario: dict) -> None:
+    def create(self, run_id: str, scenario: dict, session: str | None = None) -> None:
         self.con.execute(
-            "INSERT INTO runs (run_id, scenario_json, status) VALUES (?, ?, 'running')",
-            [run_id, json.dumps(scenario)],
+            "INSERT INTO runs (run_id, scenario_json, status, session) VALUES (?, ?, 'running', ?)",
+            [run_id, json.dumps(scenario), session],
         )
+
+    def remember_customers(self, session: str, customer_ids: list[str]) -> None:
+        """Stripe has one ledger for the sandbox: these customers' charges belong to this visitor's app."""
+        for customer_id in customer_ids:
+            self.con.execute(
+                "INSERT OR REPLACE INTO visitor_customers (customer_id, session) VALUES (?, ?)", [customer_id, session]
+            )
+
+    def session_of(self, run_id: str) -> str | None:
+        row = self.con.execute("SELECT session FROM runs WHERE run_id = ?", [run_id]).fetchone()
+        return row[0] if row else None
 
     def save_month(self, run_id: str, lane: int, month: int, result: dict) -> None:
         self.con.execute(
@@ -97,12 +108,17 @@ class RunStore:
         """A run still "running" when the app starts lost its thread (restart or redeploy)."""
         self.con.execute("UPDATE runs SET status = 'stalled', error = 'The server restarted mid-run.' WHERE status = 'running'")
 
-    def last_run_id(self) -> str | None:
-        row = self.con.execute("SELECT run_id FROM runs ORDER BY created_at DESC, rowid DESC LIMIT 1").fetchone()
+    def last_run_id(self, session: str | None = None) -> str | None:
+        row = self.con.execute(
+            "SELECT run_id FROM runs WHERE session IS NOT DISTINCT FROM ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            [session],
+        ).fetchone()
         return row[0] if row else None
 
-    def active_run_id(self) -> str | None:
-        row = self.con.execute("SELECT run_id FROM runs WHERE status = 'running' LIMIT 1").fetchone()
+    def active_run_id(self, session: str | None = None) -> str | None:
+        row = self.con.execute(
+            "SELECT run_id FROM runs WHERE status = 'running' AND session IS NOT DISTINCT FROM ? LIMIT 1", [session]
+        ).fetchone()
         return row[0] if row else None
 
     def get(self, run_id: str) -> dict | None:
@@ -152,11 +168,15 @@ def wait_until_ready(gateway, handles, sleep) -> None:
         sleep(1.5)
 
 
-def play_year(gateway, store: RunStore, run_id: str, scenario: dict, sleep=time.sleep) -> None:
+def play_year(
+    gateway, store: RunStore, run_id: str, scenario: dict, sleep=time.sleep, session: str | None = None
+) -> None:
     """Create the clocks, then advance them one month at a time, saving each month as Stripe settles it."""
     try:
         specs = [{"name": l["name"], "interval": l["interval"]} for l in scenario["lanes"]]
-        handles = gateway.create_run_clocks(run_id, specs)
+        handles = gateway.create_run_clocks(run_id, specs, session=session)
+        if session:
+            store.remember_customers(session, [h.customer_id for h in handles])
 
         def record(month: int) -> None:
             for index, handle in enumerate(handles):

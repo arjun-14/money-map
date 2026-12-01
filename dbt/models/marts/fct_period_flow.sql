@@ -1,6 +1,7 @@
 -- One row per month and currency: where the money went. Everything here is summed from
 -- fct_flow_transactions, so the screen and the drill-down cannot disagree.
 select
+    session,
     month,
     currency,
     sum(case when step = 'charges' then amount else 0 end) as charged,
@@ -17,4 +18,4 @@ select
     count(case when step = 'disputes' then 1 end) as dispute_count,
     count(case when step = 'payouts' then 1 end) as payout_count
 from {{ ref('fct_flow_transactions') }}
-group by month, currency
+group by session, month, currency
