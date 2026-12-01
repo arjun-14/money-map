@@ -640,6 +640,12 @@ class StripeGateway:
                 "cancel_url": cancel_url,
                 "metadata": tag,
                 "subscription_data": {"metadata": tag},
+                # Shown beside the Pay button, so nobody has to guess a card number.
+                "custom_text": {
+                    "submit": {
+                        "message": "Test mode: use card 4242 4242 4242 4242, any future expiry (like 12/34) and any 3 digit CVC. No real money moves."
+                    }
+                },
             }
         )
         return checkout.url

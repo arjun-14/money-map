@@ -125,6 +125,13 @@ export async function PricingContent() {
           </PlanCard>
         )}
       </div>
+
+      <div className="rounded-xl border border-border bg-subtle px-5 py-4 text-sm leading-relaxed text-body">
+        <span className="font-bold text-foreground">This is a test, no real money moves.</span> On the next page, pay
+        with Stripe&apos;s test card <span className="font-mono text-foreground">4242 4242 4242 4242</span>, any future
+        expiry date (like <span className="font-mono text-foreground">12/34</span>) and any 3 digit security code
+        (like <span className="font-mono text-foreground">123</span>). Use any name and email.
+      </div>
     </>
   );
 }
