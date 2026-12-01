@@ -27,6 +27,13 @@ export function SubscribeButton({
         body: JSON.stringify({ price_id: priceId }),
       });
       const body = await res.json();
+      if (res.status === 400) {
+        // The page is out of date (a new app or new prices were made since it loaded): show the current ones.
+        setMessage("The prices changed. Refreshing the page…");
+        setState("error");
+        setTimeout(() => window.location.reload(), 1200);
+        return;
+      }
       if (!res.ok) throw new Error(body.detail ?? "Could not start checkout");
       window.location.assign(body.url);
     } catch (e) {
