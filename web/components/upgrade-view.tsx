@@ -246,7 +246,7 @@ export function UpgradeView() {
                       ? `The preview said ${formatMoney(result.preview_total, result.currency)} and Stripe charged ${formatMoney(result.total, result.currency)}. They match.`
                       : `The preview said ${formatMoney(result.preview_total, result.currency)} but Stripe charged ${formatMoney(result.total, result.currency)}.`}
                   </p>
-                  <Button onClick={setup} disabled={busy !== null} variant="outline" className="h-auto self-start rounded-xl px-[18px] py-3 text-sm font-bold">
+                  <Button onClick={setup} disabled={busy !== null} className="h-auto self-start rounded-xl px-[18px] py-3 text-sm font-bold">
                     {busy === "setup" ? "Setting up…" : "Start over with a new customer"}
                   </Button>
                 </div>
