@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useApp } from "@/components/use-app";
 import { formatMoney, keepRate } from "@/lib/money";
 import { shortDate, shortDateUtc, type Payment } from "@/lib/payment";
+import { sessionFromCookie } from "@/lib/create-app";
 import { saveLastPayment } from "@/lib/last-payment";
 
 type State =
@@ -38,7 +39,7 @@ function usePayment(sessionId: string | null): State {
   useEffect(() => {
     if (state.kind === "ready" && state.payment.interval) {
       const { session_id, interval, gross, currency } = state.payment;
-      saveLastPayment({ sessionId: session_id, interval, gross, currency });
+      saveLastPayment({ sessionId: session_id, interval, gross, currency, app: sessionFromCookie(document.cookie) ?? "" });
     }
   }, [state]);
 

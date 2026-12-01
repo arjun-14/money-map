@@ -6,7 +6,10 @@ const good = { sessionId: "cs_test_1", interval: "month", gross: 900, currency: 
 
 describe("parseLastPayment", () => {
   it("accepts a saved payment", () => {
-    expect(parseLastPayment(JSON.stringify(good))).toEqual(good);
+    expect(parseLastPayment(JSON.stringify(good))).toEqual({ ...good, app: "" });
+  });
+  it("keeps which app the payment was for", () => {
+    expect(parseLastPayment(JSON.stringify({ ...good, app: "mm_abc" }))?.app).toBe("mm_abc");
   });
   it("returns null for nothing saved", () => {
     expect(parseLastPayment(null)).toBeNull();
