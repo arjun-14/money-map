@@ -17,7 +17,7 @@ The pretend SaaS is **SafePlate**, an allergen classifier built at TIDALHACK:26.
 - We can stop after any slice and still have a demo.
 - Before a slice is called done, its flow runs in a real browser (`make e2e`, Playwright against a real sandbox payment), and any fee or net shown is compared with `stripe balance_transactions retrieve`. From slice 2 on, the same test also runs against the deployed site.
 
-**Status:** slices 1 to 4 are done and deployed (slices 3 and 4 on 2026-12-01). Slice 5 is built and checked locally, except the payout step, which waits for a sandbox bank account (see its notes). Not deployed yet.
+**Status:** slices 1 to 4 are done and deployed (slices 3 and 4 on 2026-12-01). Slice 5 is done and checked locally; not deployed yet.
 
 ## Stack
 
@@ -151,7 +151,7 @@ Notes:
 - Tests: 11 new Python tests (fake gateway and real-shaped Stripe objects), 8 new frontend unit tests, 1 new Playwright test against the real sandbox (about 20 seconds). `make e2e` for the older time machine tests was not rerun.
 - Deployed on 2026-12-01 (with slice 3). The upgrades Playwright test passed against the live site (18 seconds): preview $81.59, invoice $81.59.
 
-## Slice 5 (days 7 to 8): Where the money goes (built, payout step waiting on a bank account)
+## Slice 5 (days 7 to 8): Where the money goes (done locally, not deployed)
 
 Design: `design/MoneyFlow.dc.html`.
 
@@ -164,16 +164,16 @@ Build:
 Done when:
 - [x] Flow totals match the sum of balance transactions to the cent. (Checked on the real sandbox three ways: dbt tests, a Playwright test that sums `stripe balance_transactions list` itself, and the sum of all rows equalling `stripe balance retrieve` available + pending, $7,983.94 at the time.)
 - [x] Clicking a part of the flow lists the transactions behind it, and they add up to the step's amount.
-- [ ] A real payout shows in the flow. Not verifiable yet: the sandbox has no bank account, so Stripe refuses payouts. Add one (docs/deploy.md), widen the seed key, run `make seed`.
+- [x] A real payout shows in the flow. ($20.00 manual payout `po_1Uhk...`, status paid, arrival Dec 1; the screen says "$20.00 reached your bank" and the Dec and Nov balances add up to `stripe balance retrieve`, $8,069.18.)
 
 Notes:
-- Data flow: Stripe → `api/ingest.py` (raw tables `raw_balance_transactions`, `raw_payouts`, replaced on every run) → dbt in `dbt/` (2 staging views, marts `fct_flow_transactions`, `fct_period_flow`, `fct_flow_payouts`, 3 singular tests: `net_is_amount_minus_fee`, `flow_adds_up_to_net`, `payout_matches_its_transactions`) → `GET /flow`, `/flow/months`, `/flow/transactions` → `web/app/where-money-goes`.
+- Data flow: Stripe → `api/ingest.py` (raw tables `raw_balance_transactions`, `raw_payouts`, replaced on every run) → dbt in `dbt/` (2 staging views, marts `fct_flow_transactions`, `fct_period_flow`, `fct_flow_payouts`, 3 singular tests: `net_is_amount_minus_fee`, `flow_adds_up_to_net`, `payout_matches_its_balance_transaction`) → `GET /flow`, `/flow/months`, `/flow/transactions` → `web/app/where-money-goes`.
 - dbt runs in the API process (`dbtRunner`), because DuckDB lets one process write the file. A failing dbt test fails the ingest loudly (the API returns 500 and the screen keeps the last good numbers).
 - Real shapes (probed): a refund is a $0 fee row, Stripe keeps the fee of the original charge; a lost dispute is amount -$9.00 with a $15.00 fee, net -$24.00 (reporting_category `dispute`).
 - Months are UTC, so a payment made the evening of Nov 30 local time lands in December.
-- The screen's "Still in your Stripe balance" row is net minus what payouts carried. It is `balance_transaction` rows with a `payout` id that count as paid out. Stripe lists a payout's transactions only for automatic payouts: whether it also does for the manual payout the seed creates is unverified.
+- A payout is the balance transaction that takes its amount out of the balance (category `payout`), not a bundle traced back to charges. Probed: Stripe refuses `balance_transactions list --payout` for manual payouts ("can only be filtered on automatic transfers, not manual"), so an earlier design that asked for each payout's transactions would have failed the whole ingest. "Paid out" for a month is the payouts made in that month, so a December payout of November's money shows in December. "Still in your Stripe balance" is net minus paid out, and the months add up to the Stripe balance.
 - Not done: wiring the time machine's refunds ($0.00) to real amounts. That needs a refund concept inside scenario runs, so it is its own change.
-- Seed: `scripts/seed_flow.py` (5 charges, 1 refunded, 1 disputed, 1 payout), idempotent by seed name in metadata. The seed key needs PaymentIntents, Refunds and Payouts write. In the sandbox the same objects were created with the Stripe CLI because the seed key could not. A `make seed` run later finds them and changes nothing.
+- Seed: `scripts/seed_flow.py` (5 charges, 1 refunded, 1 disputed, 1 payout), idempotent by seed name in metadata. The seed key needs PaymentIntents, Refunds and Payouts write. The sandbox objects were created with the Stripe CLI because the seed key lacked PaymentIntents read; the payout used the seed's metadata and idempotency key. Once the key is widened, `make seed` finds everything and changes nothing.
 - Tests: 26 new Python tests (ingest, flow API, gateway shapes, seed, dbt checks), 17 new frontend unit tests, 2 new Playwright tests (about 15 seconds). A DuckDB file left open keeps worker threads alive, so the test `client` fixture now closes its connection; without that the full suite ran out of threads at about 65 tests.
 
 ## Slice 5 - follow-up (before slice 6): Card fails, then recovers

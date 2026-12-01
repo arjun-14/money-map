@@ -108,7 +108,6 @@ class BalanceTxn:
     available_on: int
     description: str | None
     source_id: str | None  # the charge, refund, dispute or payout behind this row
-    payout_id: str | None  # the payout that carried this row to the bank, once there is one
 
 
 @dataclass(frozen=True)
@@ -386,19 +385,12 @@ class StripeGateway:
         ]
 
     def list_balance_transactions(self) -> list[BalanceTxn]:
-        """Every balance transaction, each marked with the payout that carried it (if any)."""
-        carried_by: dict[str, str] = {}
-        for payout in self.list_payouts():
-            rows = self._client.v1.balance_transactions.list(params={"payout": payout.payout_id, "limit": 100})
-            for row in rows.auto_paging_iter():
-                if row.type != "payout":  # the payout's own row is the transfer, not something it carried
-                    carried_by[row.id] = payout.payout_id
+        """Every balance transaction. A payout is one of them: the row that moves its amount out of the balance."""
         return [
             BalanceTxn(
                 txn_id=t.id, type=t.type, category=t.reporting_category, amount=t.amount, fee=t.fee, net=t.net,
                 currency=t.currency, created=t.created, available_on=t.available_on,
                 description=getattr(t, "description", None), source_id=getattr(t, "source", None),
-                payout_id=carried_by.get(t.id),
             )
             for t in self._client.v1.balance_transactions.list(params={"limit": 100}).auto_paging_iter()
         ]

@@ -87,8 +87,7 @@ CREATE TABLE IF NOT EXISTS raw_balance_transactions (
     created BIGINT NOT NULL,
     available_on BIGINT,
     description VARCHAR,
-    source_id VARCHAR,
-    payout_id VARCHAR
+    source_id VARCHAR
 );
 
 CREATE TABLE IF NOT EXISTS raw_payouts (

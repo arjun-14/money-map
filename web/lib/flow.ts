@@ -23,7 +23,6 @@ export type FlowTransaction = {
   type: string;
   description: string | null;
   source_id: string | null;
-  payout_id: string | null;
   created: number;
   amount: number;
   currency: string;

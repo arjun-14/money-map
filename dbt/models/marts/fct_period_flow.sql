@@ -15,6 +15,6 @@ select
     count(case when step = 'fees' then 1 end) as fee_count,
     count(case when step = 'refunds' then 1 end) as refund_count,
     count(case when step = 'disputes' then 1 end) as dispute_count,
-    count(distinct case when step = 'payouts' then payout_id end) as payout_count
+    count(case when step = 'payouts' then 1 end) as payout_count
 from {{ ref('fct_flow_transactions') }}
 group by month, currency

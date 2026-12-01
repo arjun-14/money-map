@@ -84,10 +84,10 @@ class FlowStore:
 
     def transactions(self, month: str, step: str) -> dict:
         rows = self._query(
-            "SELECT txn_id, type, description, source_id, payout_id, created, amount, currency "
+            "SELECT txn_id, type, description, source_id, created, amount, currency "
             "FROM fct_flow_transactions WHERE month = ? AND step = ? ORDER BY created, txn_id",
             [month, step],
         )
-        keys = ["txn_id", "type", "description", "source_id", "payout_id", "created", "amount", "currency"]
+        keys = ["txn_id", "type", "description", "source_id", "created", "amount", "currency"]
         items = [dict(zip(keys, r)) for r in rows]
         return {"month": month, "step": step, "rows": items, "total": sum(i["amount"] for i in items)}

@@ -27,13 +27,13 @@ def test_the_flow_for_a_month_adds_up(november_flow):
     assert flow["counts"] == {"charges": 10, "fees": 11, "refunds": 1, "disputes": 1, "payouts": 1}
 
 
-def test_money_in_a_payout_and_money_still_on_the_way_add_up_to_net(november_flow):
+def test_money_paid_out_and_money_still_in_the_balance_add_up_to_net(november_flow):
     flow = november_flow.get("/flow", params={"month": "2026-11"}).json()
 
-    assert flow["paid_out"] == 5008
-    assert flow["on_the_way"] == 132
+    assert flow["paid_out"] == 5000
+    assert flow["on_the_way"] == 140
     assert flow["paid_out"] + flow["on_the_way"] == flow["net"]
-    assert flow["payouts"] == [{"id": "po_1", "amount": 5008, "arrival_date": 1796169600, "status": "paid"}]
+    assert flow["payouts"] == [{"id": "po_1", "amount": 5000, "arrival_date": 1796169600, "status": "paid"}]
 
 
 def test_a_month_with_nothing_in_it_is_all_zeros(november_flow):
@@ -58,7 +58,7 @@ def test_months_with_activity_come_newest_first(client, stripe_fake):
 
 @pytest.mark.parametrize(
     "step, count, total",
-    [("charges", 10, 9000), ("fees", 11, -2060), ("refunds", 1, -900), ("disputes", 1, -900), ("payouts", 8, 5008)],
+    [("charges", 10, 9000), ("fees", 11, -2060), ("refunds", 1, -900), ("disputes", 1, -900), ("payouts", 1, 5000)],
 )
 def test_clicking_a_step_lists_the_transactions_behind_it_and_they_add_up(november_flow, step, count, total):
     body = november_flow.get("/flow/transactions", params={"month": "2026-11", "step": step}).json()
@@ -67,6 +67,13 @@ def test_clicking_a_step_lists_the_transactions_behind_it_and_they_add_up(novemb
     assert sum(row["amount"] for row in body["rows"]) == total == body["total"]
     first = body["rows"][0]
     assert {"txn_id", "amount", "created", "description", "type"} <= first.keys()
+
+
+def test_a_payout_does_not_need_to_be_traced_to_the_charges_it_carried(november_flow):
+    """Stripe cannot list the transactions of a manual payout, so a payout is the money leaving the balance."""
+    row = november_flow.get("/flow/transactions", params={"month": "2026-11", "step": "payouts"}).json()["rows"][0]
+
+    assert (row["txn_id"], row["amount"], row["source_id"]) == ("txn_po_1", 5000, "po_1")
 
 
 def test_the_fee_step_shows_which_charge_each_fee_was_taken_from(november_flow):

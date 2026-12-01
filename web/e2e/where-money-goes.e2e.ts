@@ -55,6 +55,8 @@ test("every step matches Stripe's balance transactions to the cent, and each one
     fees: { amount: -sum(rows, (t) => t.fee), count: rows.filter((t) => t.fee !== 0).length },
     refunds: { amount: sum(rows.filter((t) => t.reporting_category === "refund"), (t) => t.amount), count: rows.filter((t) => t.reporting_category === "refund").length },
     disputes: { amount: sum(rows.filter((t) => t.reporting_category === "dispute"), (t) => t.amount), count: rows.filter((t) => t.reporting_category === "dispute").length },
+    // A payout is the balance transaction that takes money out to the bank, shown as a positive amount.
+    payouts: { amount: -sum(mine.filter((t) => t.reporting_category === "payout"), (t) => t.net), count: mine.filter((t) => t.reporting_category === "payout").length },
   };
   const net = sum(rows, (t) => t.net);
 
@@ -91,6 +93,15 @@ test("every step matches Stripe's balance transactions to the cent, and each one
   // The steps add up to what Stripe says the month's balance moved by.
   expect(expected.charges.amount + expected.fees.amount + expected.refunds.amount + expected.disputes.amount).toBe(net);
   await expect(page.getByTestId("adds-up")).toContainText(usd(net));
+
+  // What is still in the balance is what was kept, less what was paid out.
+  if (expected.payouts.count > 0) {
+    await expect(page.getByTestId("headline")).toContainText(`${usd(expected.payouts.amount)} reached your bank`);
+  }
+  const balance = page.locator('[data-testid="step"][data-step="balance"]');
+  if (net - expected.payouts.amount !== 0) {
+    await expect(balance.getByTestId("step-amount")).toHaveText(usd(net - expected.payouts.amount));
+  }
 });
 
 test("the money flow chart and the month picker work, in light and dark mode", async ({ page }) => {

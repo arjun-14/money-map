@@ -24,8 +24,7 @@ def test_balance_transactions_and_payouts_are_copied_as_integer_minor_units(db_p
     assert con.execute("SELECT typeof(amount), typeof(fee), typeof(net), currency FROM raw_balance_transactions LIMIT 1").fetchone() == (
         "BIGINT", "BIGINT", "BIGINT", "usd",
     )
-    assert con.execute("SELECT payout_id FROM raw_balance_transactions WHERE txn_id = 'txn_charge_1'").fetchone() == ("po_1",)
-    assert con.execute("SELECT amount, arrival_date, status FROM raw_payouts").fetchall() == [(5008, 1796169600, "paid")]
+    assert con.execute("SELECT amount, arrival_date, status FROM raw_payouts").fetchall() == [(5000, 1796169600, "paid")]
 
 
 def test_running_it_twice_does_not_duplicate_anything(db_path, stripe_fake):
@@ -40,15 +39,14 @@ def test_running_it_twice_does_not_duplicate_anything(db_path, stripe_fake):
 
 
 def test_a_row_that_changed_in_stripe_is_updated(db_path, stripe_fake):
-    """A charge first has no payout; once Stripe bundles it into one, the next ingest records that."""
     stripe_fake.balance_txns = [charge(1)]
     con = connect(db_path)
     ingest(stripe_fake, con)
 
-    stripe_fake.balance_txns = [dataclasses.replace(charge(1), payout_id="po_9")]
+    stripe_fake.balance_txns = [dataclasses.replace(charge(1), description="Edited in Stripe")]
     ingest(stripe_fake, con)
 
-    assert con.execute("SELECT payout_id FROM raw_balance_transactions").fetchall() == [("po_9",)]
+    assert con.execute("SELECT description FROM raw_balance_transactions").fetchall() == [("Edited in Stripe",)]
 
 
 def test_rows_gone_from_stripe_are_gone_here_too(db_path, stripe_fake):

@@ -25,8 +25,7 @@ def txn(txn_id, type_, category, amount, fee, source, created=1793750400):
 
 
 class StubClient:
-    def __init__(self, all_txns, payouts, carried):
-        self.carried = carried  # payout id -> the transaction ids Stripe lists for it
+    def __init__(self, all_txns, payouts):
         self.all_txns = all_txns
         self.v1 = SimpleNamespace(
             balance_transactions=SimpleNamespace(list=self._txns),
@@ -34,10 +33,9 @@ class StubClient:
         )
 
     def _txns(self, params=None):
-        payout = (params or {}).get("payout")
-        if payout is None:
-            return paged(self.all_txns)
-        return paged([t for t in self.all_txns if t.id in self.carried[payout]])
+        # Stripe refuses this for manual payouts ("can only be filtered on automatic transfers").
+        assert "payout" not in (params or {}), "never ask Stripe for the transactions of a payout"
+        return paged(self.all_txns)
 
 
 def gateway():
@@ -52,30 +50,22 @@ def gateway():
         "id": "po_1", "amount": 844, "currency": "usd", "created": 1793800000,
         "arrival_date": 1794000000, "status": "paid",
     })]
-    # Stripe lists the payout's own row among the transactions of that payout, too.
-    return StripeGateway(client=StubClient(txns, payouts, {"po_1": {"txn_c1", "txn_po"}}))
+    return StripeGateway(client=StubClient(txns, payouts))
 
 
 def test_balance_transactions_become_plain_integer_rows():
     rows = {t.txn_id: t for t in gateway().list_balance_transactions()}
 
     assert rows["txn_c1"] == BalanceTxn(
-        "txn_c1", "charge", "charge", 900, 56, 844, "usd", 1793750400, 1793923200, "charge txn_c1", "ch_1", "po_1",
+        "txn_c1", "charge", "charge", 900, 56, 844, "usd", 1793750400, 1793923200, "charge txn_c1", "ch_1",
     )
     assert (rows["txn_dp"].category, rows["txn_dp"].amount, rows["txn_dp"].fee, rows["txn_dp"].net) == ("dispute", -900, 1500, -2400)
 
 
-def test_each_row_knows_which_payout_carried_it():
+def test_a_payout_is_the_row_that_takes_its_amount_out_of_the_balance():
     rows = {t.txn_id: t for t in gateway().list_balance_transactions()}
 
-    assert rows["txn_c1"].payout_id == "po_1"
-    assert rows["txn_c2"].payout_id is None  # not paid out yet
-
-
-def test_the_payouts_own_row_is_not_counted_as_something_it_carried():
-    rows = {t.txn_id: t for t in gateway().list_balance_transactions()}
-
-    assert rows["txn_po"].payout_id is None
+    assert (rows["txn_po"].category, rows["txn_po"].net, rows["txn_po"].source_id) == ("payout", -844, "po_1")
 
 
 def test_payouts_are_read_with_their_arrival_date():
