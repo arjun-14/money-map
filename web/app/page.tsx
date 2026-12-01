@@ -48,7 +48,7 @@ export default function Welcome() {
               <WelcomeChips />
             </Suspense>
             <span className="mt-1 self-start rounded-xl bg-primary px-5 py-[13px] text-[15px] font-bold text-primary-foreground transition group-hover:brightness-110">
-              Start the tour →
+              Start the tour
             </span>
           </ExploreLink>
 

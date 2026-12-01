@@ -33,7 +33,7 @@ export function CreateCard() {
         </div>
         <div className="mt-1 flex flex-wrap gap-3">
           <Link href="/pricing" className="rounded-xl bg-primary px-5 py-[13px] text-[15px] font-bold text-primary-foreground transition hover:brightness-110">
-            Continue with {app.brand} →
+            Continue with {app.brand}
           </Link>
           <Link href="/create" className="rounded-xl border border-border px-5 py-3 text-[15px] font-bold text-foreground transition hover:bg-subtle">
             Build a new app
@@ -53,7 +53,7 @@ export function CreateCard() {
         </div>
       </div>
       <span className="mt-1 self-start rounded-xl border border-border px-5 py-3 text-[15px] font-bold text-foreground transition group-hover:bg-subtle">
-        Build mine →
+        Build mine
       </span>
     </Link>
   );
