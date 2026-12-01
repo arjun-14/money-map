@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { creditTotal, dayLabel, explainLine, linesAddUp, monthSplit, type UpgradeLine } from "./upgrade";
+import { creditTotal, dayLabel, linesAddUp, monthSplit, type UpgradeLine } from "./upgrade";
 
 // The sandbox's real answer for a change at noon on December 14, 2026.
 const credit: UpgradeLine = {
@@ -17,30 +17,6 @@ const yearly: UpgradeLine = {
   period_end: 1827619200,
   proration: true,
 };
-
-describe("explainLine", () => {
-  it("explains a credit by its unused days", () => {
-    expect(explainLine(credit)).toBe(
-      "Credit for about 18 unused days of the monthly plan. They were already paid for, so Stripe gives them back.",
-    );
-  });
-
-  it("explains the yearly charge with its dates", () => {
-    expect(explainLine(yearly)).toContain("from December 14 until its first renewal on December 1, 2027");
-  });
-
-  it("explains a plain charge and falls back to Stripe's words for unknown shapes", () => {
-    expect(explainLine({ ...yearly, proration: false })).toBe("A regular charge for the new plan.");
-    expect(explainLine({ ...credit, proration: false })).toBe(credit.description);
-    expect(explainLine({ ...credit, amount: 0, proration: false })).toBe(credit.description);
-  });
-
-  it("never leaves a line without an explanation", () => {
-    for (const l of [credit, yearly, { ...yearly, proration: false }, { ...credit, proration: false }]) {
-      expect(explainLine(l).length).toBeGreaterThan(10);
-    }
-  });
-});
 
 describe("totals", () => {
   it("sums the credit as a positive number", () => {

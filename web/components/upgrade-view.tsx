@@ -10,7 +10,6 @@ import {
   LAST_DAY,
   creditTotal,
   dayLabel,
-  explainLine,
   monthSplit,
   type Preview,
   type Upgrade,
@@ -35,12 +34,7 @@ function LineRow({ line, currency }: { line: UpgradeLine; currency: string }) {
   const credit = line.amount < 0;
   return (
     <div data-testid="invoice-line" className="flex justify-between gap-4 border-b border-timeline py-[13px]">
-      <div>
-        <div className="text-[15px] font-semibold">{line.description}</div>
-        <div className="mt-0.5 text-[13px] text-muted-foreground" data-testid="line-explanation">
-          {explainLine(line)}
-        </div>
-      </div>
+      <div className="text-[15px] font-semibold">{line.description}</div>
       <span className={`whitespace-nowrap font-mono text-base ${credit ? "text-success" : ""}`}>
         {formatMoney(line.amount, currency)}
       </span>
@@ -177,13 +171,15 @@ export function UpgradeView() {
         </p>
       )}
 
-      {!upgrade ? (
+      {!loaded ? (
+        <p className="text-sm text-muted-foreground">Loading…</p>
+      ) : !upgrade ? (
         <section className="flex flex-col items-start gap-3 rounded-card border border-border bg-card px-7 py-6" aria-label="Set up">
           <h2 className="text-lg font-extrabold">Start with one customer</h2>
           <p className="max-w-[560px] text-[15px] text-body">
             Money Map creates <Term>Priya</Term> on a monthly SafePlate plan, on a Stripe test clock frozen at December 1, 2026. Then you pick the day she switches to yearly.
           </p>
-          <Button onClick={setup} disabled={!loaded || busy !== null} className="h-auto rounded-xl px-[18px] py-3 text-sm font-bold">
+          <Button onClick={setup} disabled={busy !== null} className="h-auto rounded-xl px-[18px] py-3 text-sm font-bold">
             {busy === "setup" ? "Setting up…" : "Set up the customer"}
           </Button>
         </section>
@@ -295,18 +291,6 @@ export function UpgradeView() {
                   {result
                     ? `of ${formatMoney(result.total, result.currency)} charged, ${formatMoney(result.fee, result.currency)} went to Stripe`
                     : `taken off the yearly price because ${name} switched on ${dayLabel(day)}`}
-                </div>
-              </div>
-              <div className="rounded-card border border-border bg-card p-5 text-sm leading-relaxed text-body">
-                <div className="mb-2 font-bold text-foreground">What Stripe is doing</div>
-                <div className="flex flex-col gap-2.5">
-                  <div>
-                    Money Map asks Stripe for an <Term>invoice preview</Term> before anything changes, so the numbers here are Stripe&apos;s own math.
-                  </div>
-                  <div>
-                    Confirming updates the <Term>Subscription</Term> to the yearly <Term>Price</Term> and charges right away. The unused monthly days come back as a credit, a <Term>proration</Term>. The renewal date stays on the 1st, so the yearly plan runs until December 1, 2027.
-                  </div>
-                  <div className="text-xs text-muted-foreground">Stripe prorates to the second, so real amounts can differ by a few cents from hand math.</div>
                 </div>
               </div>
             </section>

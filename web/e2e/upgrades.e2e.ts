@@ -8,9 +8,12 @@ test.beforeAll(async ({ request }) => {
   if (api) await request.get(api, { timeout: 120_000 });
 });
 
-test("preview, then upgrade: the invoice matches the preview, every line is explained", async ({ page }) => {
+test("preview, then upgrade: the invoice matches the preview", async ({ page }) => {
   await page.goto("/upgrades");
-  await page.getByRole("button", { name: /^Set up the customer$|^Start over with a new customer$/ }).click();
+  // A new customer on a fresh clock, unless an unused one (still on December 1) is already waiting.
+  const fresh = page.getByRole("button", { name: /^Set up the customer$|^Start over with a new customer$/ });
+  await expect(fresh.or(page.getByLabel("Change happens on"))).toBeVisible();
+  if (await fresh.isVisible()) await fresh.click();
 
   // Move the slider to December 14 (noon UTC). The sandbox's numbers for that day are fixed.
   await page.getByLabel("Change happens on").fill("14");
@@ -21,11 +24,6 @@ test("preview, then upgrade: the invoice matches the preview, every line is expl
   await expect(lines).toHaveCount(2);
   await expect(lines.nth(0)).toContainText("−$5.08");
   await expect(lines.nth(1)).toContainText("$86.67");
-  // Every line carries a plain English explanation.
-  const explanations = page.getByTestId("line-explanation");
-  await expect(explanations).toHaveCount(2);
-  for (const text of await explanations.allTextContents()) expect(text.length).toBeGreaterThan(30);
-  await expect(explanations.nth(0)).toContainText("Credit for about 18 unused days of the monthly plan");
   await expect(page.getByTestId("key-number")).toHaveText("$5.08");
 
   // Moving the slider asks Stripe again: a later day credits less.

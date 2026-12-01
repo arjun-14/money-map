@@ -133,14 +133,14 @@ Design: `design/Upgrades.dc.html`.
 
 Build:
 - The Upgrades page (`/upgrades`, the sidebar item that was disabled). "Set up the customer" creates Priya on a monthly plan on a fresh test clock frozen at December 1, 2026.
-- A day slider (Dec 2 to Dec 30) with a used/left days bar. Every slider position asks Stripe for an invoice preview of switching to yearly on that day; each line is explained in plain English.
+- A day slider (Dec 2 to Dec 30) with a used/left days bar. Every slider position asks Stripe for an invoice preview of switching to yearly on that day; each line is Stripe's own description with its amount.
 - "Confirm upgrade in the sandbox" moves the clock to that day, switches the subscription to the yearly price, and shows the real invoice beside a match line ("the preview said $81.59 and Stripe charged $81.59"), with fee and net from the balance transaction.
-- Cards: "What Stripe is doing" on the page (invoice preview, Subscription, Price, proration).
+- No plain-English line explanations and no "What Stripe is doing" panel on this screen, at the owner's request; the concepts live in `docs/learning-log.md`.
 - Only "Upgrade to yearly" is built. The mockup's "Add a seat" tab shows as disabled ("soon"); a seat change (quantity 2, charge waits for the next invoice) is a later slice if wanted.
 
 Done when:
 - [x] Preview total matches the invoice Stripe creates. (Dec 14: preview $81.59, invoice $81.59, fee $2.67, net $78.92; `stripe invoices retrieve` and `balance_transactions list` agree. The e2e test checks it on screen.)
-- [x] Every proration line has a plain English explanation. (Credit line -$5.08 "about 18 unused days of the monthly plan", yearly line $86.67 with its dates; unit tests and the e2e test check every line.)
+- [x] Every proration line is shown with Stripe's description and amount (credit -$5.08, yearly $86.67). The plain English explanations were built, then removed at the owner's request.
 
 Notes:
 - The mockup shows a full $90 yearly line starting today. Real Stripe does not, unless the billing cycle restarts: the preview rejects `billing_cycle_anchor` for an existing subscription ("Invalid object"), and a plain swap keeps the renewal on the 1st. So the yearly line is the remaining time ($86.67 on Dec 14, running to Dec 1, 2027), and the screen says so. Amounts are Stripe's, never the mockup's `900 * unused / 30`.
