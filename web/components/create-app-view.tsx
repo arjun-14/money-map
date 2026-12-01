@@ -184,7 +184,6 @@ export function CreateAppView() {
                   <div className="text-lg font-extrabold" data-testid="preview-name">
                     {preview.name}
                   </div>
-                  <div className="text-[13px] text-muted-foreground">Pricing page</div>
                 </div>
               </div>
               <div className="flex flex-wrap gap-3">
