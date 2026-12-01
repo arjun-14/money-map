@@ -254,8 +254,7 @@ class StripeGateway:
             client = stripe.StripeClient(api_key)
         self._client = client
 
-    def list_plans(self) -> PlanCatalog:
-        """SafePlate's active recurring prices, read live from Stripe."""
+    def _product(self):
         # list() is consistent right after a write; search() can lag. Oldest match wins, as in the seed script.
         products = self._client.v1.products.list(params={"active": True, "limit": 100})
         mine = [
@@ -264,7 +263,11 @@ class StripeGateway:
         ]
         if not mine:
             raise ProductNotSeeded()
-        product = mine[-1]
+        return mine[-1]
+
+    def list_plans(self) -> PlanCatalog:
+        """SafePlate's active recurring prices, read live from Stripe."""
+        product = self._product()
         prices = self._client.v1.prices.list(
             params={"product": product.id, "active": True, "limit": 100}
         )
@@ -278,6 +281,27 @@ class StripeGateway:
             product_description=getattr(product, "description", None),
             plans=plans,
         )
+
+    def set_prices(self, month: int, year: int) -> PlanCatalog:
+        """Make these the live monthly and yearly prices. A Price cannot be edited, so a new amount is a
+        new Price (or an archived one switched back on), and the others for that plan are archived."""
+        product = self._product()
+        everything = self._client.v1.prices.list(params={"product": product.id, "limit": 100}).data
+        for interval, amount in (("month", month), ("year", year)):
+            same_plan = [p for p in everything if getattr(p, "recurring", None) and p.recurring.interval == interval]
+            wanted = next((p for p in same_plan if p.unit_amount == amount and p.currency == "usd"), None)
+            if wanted is None:
+                wanted = self._client.v1.prices.create(params={
+                    "product": product.id, "unit_amount": amount, "currency": "usd",
+                    "recurring": {"interval": interval}, "metadata": {"app": "safeplate"},
+                })
+            elif not wanted.active:
+                self._client.v1.prices.update(wanted.id, params={"active": True})
+            # Only after the new one is live, so there is never a moment with no plan to buy.
+            for other in same_plan:
+                if other.active and other.id != wanted.id:
+                    self._client.v1.prices.update(other.id, params={"active": False})
+        return self.list_plans()
 
     # Scenario runs: one test clock per customer lane, created fresh for every Play.
     RUN_CLOCK_PREFIX = "Money Map run "

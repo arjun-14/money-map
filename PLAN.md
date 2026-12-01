@@ -227,16 +227,28 @@ Notes:
 - Key permissions: nothing new (test clocks, customers, subscriptions, invoices, charges, payment intents are already needed by the time machine).
 - Tests: 5 new gateway tests with real-shaped Stripe objects, 18 new API and dbt tests against the fake gateway (including that a duplicate live subscription or a line mismatch stops the build), 23 new frontend unit tests, 4 new Playwright tests (about 25 seconds). `make test` now runs 106 Python and 76 frontend tests.
 
-## Slice 7 (days 11 to 12): Pricing playground
+## Slice 7 (days 11 to 12): Pricing playground (done locally, deploy pending)
+
+Design: `design/Playground.dc.html`.
 
 Build:
-- Slider for monthly and yearly price.
-- Rerun existing customers under the new price; compare revenue, fees and net.
-- "Create this price in Stripe" button.
+- `/playground`: a monthly slider ($5 to $20) and a yearly slider ($50 to $200, follows the monthly one at ten times until you move it), a 5% "customers leave" toggle, "As played" beside "New price", and the change in what you keep over the year.
+- "Create this price in Stripe" makes the new Price and archives the old one; "Restore $9 and $90" (shown once the live prices differ from the seed) switches the seeded prices back on.
 
 Done when:
-- [ ] Slider updates the comparison within 500 ms.
-- [ ] Created price appears on the slice 2 pricing page.
+- [x] Slider updates the comparison within 500 ms. (All arithmetic runs in the browser from one `GET /playground` response; Playwright measured 77 ms from moving the slider to the new delta on screen.)
+- [x] Created price appears on the slice 2 pricing page. (Real sandbox: $12 / $120 created from the button showed on `/pricing` as $12.00 and $120.00; Restore brought $9.00 back, and `stripe prices list` shows one active price per plan afterwards.)
+
+Notes:
+- Data flow: Stripe -> existing ingest -> dbt mart `fct_playground_customers` (one row per customer of the latest run: plan price, paid charges, charged, fees, net, with unique/not_null tests) -> `GET /playground` -> `web/app/playground`. Like slices 5 and 6 it needs "Refresh from Stripe" after a new year is played.
+- Scope, as decided: it reruns the latest year's 3 customers, not the mockup's 150. "As played" is real (checked against `stripe charges list` to the cent). The new column reruns the same paid charges at the new prices; fees there are an estimate, 2.9% + 30¢ per charge rounded to the cent, which reproduces the real fees on $9 (56¢) and $90 (291¢). A customer whose card gave out only counts the payments that worked, so a different price does not "rescue" them.
+- The 5% toggle scales the new column's charged and fees (expected value), so customers can read 2.85. The played column never changes.
+- Prices cannot be edited, so `StripeGateway.set_prices` finds a matching Price (active or archived), or creates one, makes sure it is live, and only then archives the others for that plan, so there is never a moment with nothing to buy. Asking for what is already live changes nothing. The seed script creates no default price, so archiving is allowed.
+- Guard: `POST /prices` takes whole dollars in range only (422 otherwise), refuses past 10 changes an hour (429, in memory per API process), and answers a key without Prices (write) with a clear 502. `POST /prices/restore` is never limited.
+- Not changed: `make seed` only looks at active prices, so after an archive it would create a second $9. Restore first, then seed.
+- No "What Stripe is doing" line on this screen, as on slices 3 to 6; the Price-is-immutable idea lives in `docs/learning-log.md`.
+- Key permissions: the API key now also needs Prices (write) (see `.env.example`). Render's key needs the same before deploy.
+- Tests: 21 new Python tests (API, dbt mart, gateway with real-shaped objects, guard), 9 new frontend unit tests, 7 Playwright tests, all passing (about 30 seconds). Slider to screen: 77 to 184 ms across runs.
 
 ## Slice 8 (days 13 to 14): Create your own app
 

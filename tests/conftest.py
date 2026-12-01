@@ -126,6 +126,15 @@ class FakeStripe:
             raise ProductNotSeeded()
         return self.catalog
 
+    def set_prices(self, month: int, year: int) -> PlanCatalog:
+        if self.catalog is None:
+            raise ProductNotSeeded()
+        self.catalog = PlanCatalog(
+            self.catalog.product_name, self.catalog.product_description,
+            [Plan(f"price_{i}_{a}", i, a, "usd") for i, a in (("month", month), ("year", year))],
+        )
+        return self.catalog
+
     # Scenario runs: one test clock per customer lane.
     def create_run_clocks(self, run_id: str, lanes: list[dict]) -> list[RunLane]:
         self.run_customers = {}

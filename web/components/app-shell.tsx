@@ -7,7 +7,7 @@ const NAV = [
   { id: "upgrades", label: "Upgrades", href: "/upgrades" },
   { id: "money-flow", label: "Where money goes", href: "/where-money-goes" },
   { id: "metrics", label: "Founder metrics", href: "/metrics" },
-  { id: "playground", label: "Pricing playground" },
+  { id: "playground", label: "Pricing playground", href: "/playground" },
 ];
 
 export function AppShell({

@@ -1,9 +1,11 @@
 import threading
+import time
+from collections import deque
 from dataclasses import asdict
 
 import stripe as stripe_lib
 from fastapi import FastAPI, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, StrictInt
 
 import re
 
@@ -11,6 +13,7 @@ from api.db import connect
 from api.flow import STEPS, FlowStore, build_models
 from api.ingest import ingest
 from api.metrics import MetricsStore
+from api.playground import PlaygroundStore
 from api.runs import RunStore, Scenario, new_run_id, play_year
 from api.gateway import PaymentNotFound, ProductNotSeeded
 from api.upgrades import (
@@ -22,11 +25,21 @@ class CheckoutRequest(BaseModel):
     price_id: str
 
 
+class PricesRequest(BaseModel):
+    """What the playground sliders can reach: whole dollars, $5 to $20 a month and $50 to $200 a year."""
+
+    month: StrictInt = Field(ge=500, le=2000, multiple_of=100)
+    year: StrictInt = Field(ge=5000, le=20000, multiple_of=100)
+
+
+SEEDED_PRICES = {"month": 900, "year": 9000}  # what `make seed` creates
+
+
 class ConfirmUpgradeRequest(BaseModel):
     day: int
 
 
-def create_app(stripe, db_path: str, webhook_secret: str, web_url: str, run_executor=None, refresh_on_start: bool = False) -> FastAPI:
+def create_app(stripe, db_path: str, webhook_secret: str, web_url: str, run_executor=None, refresh_on_start: bool = False, price_changes_per_hour: int = 10) -> FastAPI:
     app = FastAPI(title="Money Map API")
     web_url = web_url.rstrip("/")  # a URL pasted into a dashboard often ends in "/"
     con = connect(db_path)
@@ -36,6 +49,7 @@ def create_app(stripe, db_path: str, webhook_secret: str, web_url: str, run_exec
     upgrades = UpgradeStore(con)
     flow = FlowStore(con)
     metrics = MetricsStore(con)
+    playground = PlaygroundStore(con)
     ingest_lock = threading.Lock()
     start_lock = threading.Lock()
     upgrade_lock = threading.Lock()
@@ -75,6 +89,37 @@ def create_app(stripe, db_path: str, webhook_secret: str, web_url: str, run_exec
             },
             "plans": [asdict(p) for p in ordered],
         }
+
+    price_changes: deque[float] = deque()
+    price_lock = threading.Lock()
+
+    def set_prices(month: int, year: int):
+        try:
+            return stripe.set_prices(month=month, year=year)
+        except stripe_lib.PermissionError:
+            raise HTTPException(
+                status_code=502,
+                detail="The API's Stripe key cannot change prices. Give it Prices (write) in the Stripe Dashboard.",
+            )
+        except ProductNotSeeded:
+            raise HTTPException(status_code=503, detail="No SafePlate product in Stripe. Run `make seed` first.")
+
+    @app.post("/prices")
+    def change_prices(body: PricesRequest):
+        """Make these the live plans: Stripe makes a new Price and archives the old one. Anyone can press it, so it is limited."""
+        with price_lock:
+            now = time.monotonic()
+            while price_changes and now - price_changes[0] > 3600:
+                price_changes.popleft()
+            if len(price_changes) >= price_changes_per_hour:
+                raise HTTPException(status_code=429, detail="Too many price changes this hour. Try again later.")
+            price_changes.append(now)
+        return {"plans": [asdict(p) for p in set_prices(body.month, body.year).plans]}
+
+    @app.post("/prices/restore")
+    def restore_prices():
+        """Back to the seeded $9 and $90. Never limited: it only switches an archived price back on."""
+        return {"plans": [asdict(p) for p in set_prices(**SEEDED_PRICES).plans]}
 
     @app.post("/time-machine/runs")
     def start_run(body: Scenario):
@@ -203,6 +248,11 @@ def create_app(stripe, db_path: str, webhook_secret: str, web_url: str, run_exec
     def founder_metrics():
         """Month by month for the latest time machine run, oldest first. Empty until a year has been played."""
         return metrics.read()
+
+    @app.get("/playground")
+    def pricing_playground():
+        """The latest year's customers with their real charges. Empty until a year has been played."""
+        return playground.read()
 
     @app.post("/webhooks/stripe")
     async def stripe_webhook(request: Request):
