@@ -17,7 +17,7 @@ The pretend SaaS is **SafePlate**, an allergen classifier built at TIDALHACK:26.
 - We can stop after any slice and still have a demo.
 - Before a slice is called done, its flow runs in a real browser (`make e2e`, Playwright against a real sandbox payment), and any fee or net shown is compared with `stripe balance_transactions retrieve`. From slice 2 on, the same test also runs against the deployed site.
 
-**Status:** slices 1 and 2 are done and deployed. Slices 3 (including the scenario builder update) and 4 are done locally (not deployed yet). Slice 5 is next.
+**Status:** slices 1 to 4 are done and deployed (slices 3 and 4 on 2026-12-01). Slice 5 is next.
 
 ## Stack
 
@@ -93,7 +93,7 @@ Notes:
 - Customers on a test clock do not appear in a plain customer list; pass `test_clock`.
 - The API key now also needs Test clocks (write); the seed key needs Customers, Subscriptions, PaymentMethods and Test clocks (write). See `.env.example`.
 - Because the sandbox's retry policy cancels Lena's subscription within one advance, the mockup's "retry succeeded" story does not happen with this card. The screen supports it (a paid invoice with more than one attempt reads as recovered) but it is untested against real Stripe.
-- Not deployed yet: the Render API needs the new key permissions and a re-seed against the same sandbox.
+- Deployed on 2026-12-01 together with the scenario builder update: the Render key already had the permissions, and no re-seed was needed.
 
 
 ## Slice 3 - update (days 3 to 4): Time machine scenario builder
@@ -125,7 +125,7 @@ Notes:
 - The "What Stripe is doing" cards were removed from this screen at the owner's request; the concepts live in `docs/learning-log.md`.
 - The API key now needs Customers, Subscriptions, PaymentMethods and Test clocks (write), plus read on Invoices, Charges, PaymentIntents and Balance transaction sources (see `.env.example`). The seed key needs only Products and Prices.
 - Tests: 37 Python tests against a fake gateway, 25 frontend unit tests, and 10 Playwright tests (`make e2e`). Three play a full year against the real sandbox and take about 11 minutes together; the rest take seconds and stub the saved run.
-- Not deployed yet: the Render API needs the new key permissions.
+- Deployed on 2026-12-01. Against the live site all 10 time machine Playwright tests passed (10.1 minutes).
 
 ## Slice 4 (days 5 to 6): Upgrades (done)
 
@@ -149,7 +149,7 @@ Notes:
 - Preview and update need no new key permission: both worked with the existing restricted key (Invoices read, Subscriptions write).
 - Only the latest upgrade demo is kept (DuckDB table `upgrades`); "Start over" deletes the old clock (and with it the customer) and makes a new one. Once confirmed, the customer cannot be previewed or confirmed again (409), because a test clock only moves forward. On Render the table is wiped on restart like the run tables; the page then shows the set-up step again.
 - Tests: 11 new Python tests (fake gateway and real-shaped Stripe objects), 8 new frontend unit tests, 1 new Playwright test against the real sandbox (about 20 seconds). `make e2e` for the older time machine tests was not rerun.
-- Not deployed yet (with slice 3).
+- Deployed on 2026-12-01 (with slice 3). The upgrades Playwright test passed against the live site (18 seconds): preview $81.59, invoice $81.59.
 
 ## Slice 5 (days 7 to 8): Where the money goes
 
