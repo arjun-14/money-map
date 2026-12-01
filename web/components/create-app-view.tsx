@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
 
+import { forgetLastPayment } from "@/lib/last-payment";
 import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
@@ -74,6 +75,7 @@ export function CreateAppView() {
       try {
         localStorage.setItem(SESSION_COOKIE, session);
       } catch {}
+      forgetLastPayment(); // the remembered payment belongs to the previous app
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full load on purpose: every screen must read the new app
       window.location.href = "/pricing";
     } catch (e) {

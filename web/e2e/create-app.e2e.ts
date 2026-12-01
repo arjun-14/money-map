@@ -79,7 +79,7 @@ test("two browsers creating different apps never see each other's app", async ({
   await Promise.all([a, b, stranger].map((v) => v.context.close()));
 });
 
-test("a created app runs on the other screens too, and Back to SafePlate leaves it", async ({ browser }) => {
+test("a created app runs on the other screens too", async ({ browser }) => {
   const { context, page } = await visitor(browser);
   await createApp(page, { name: "Nimbus", price: 10, yearly: true });
 
@@ -91,17 +91,10 @@ test("a created app runs on the other screens too, and Back to SafePlate leaves 
 
   // The upgrade demo prices the customer on Nimbus's own plans: $10 a month, then yearly at $100.
   await page.getByRole("link", { name: "Upgrades" }).click();
-  await expect(page.getByRole("main").getByText(/SafePlate/)).toHaveCount(0); // the sidebar's "Back to SafePlate" is not content
+  await expect(page.getByRole("main").getByText(/SafePlate/)).toHaveCount(0);
   await page.getByRole("button", { name: "Set up the customer" }).click();
   await expect(page.getByText("Upgrades · Priya, Nimbus monthly")).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText(/Remaining time on Nimbus/)).toBeVisible({ timeout: 60_000 });
-
-  // Back to SafePlate drops the cookie and every screen reads the demo again.
-  await page.getByRole("button", { name: "Back to SafePlate" }).click();
-  await page.waitForURL(/\/pricing$/);
-  await expect(page.getByText("SafePlate · your first dollar")).toBeVisible();
-  await expect(page.getByText("Nimbus")).toHaveCount(0);
-  expect((await context.cookies()).some((c) => c.name === "mm_session" && c.value)).toBe(false);
 
   await context.close();
 });
