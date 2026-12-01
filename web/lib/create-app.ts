@@ -50,6 +50,11 @@ export function sessionFromCookie(cookieHeader: string): string | null {
 }
 
 export const sessionCookie = (id: string) => `${SESSION_COOKIE}=${id}; path=/; max-age=${DAY_SECONDS}; samesite=lax`;
+/** The app's name, kept in a cookie so the server can draw the sidebar's "Your app" box on the first paint. */
+export const BRAND_COOKIE = "mm_brand";
+export const brandCookie = (name: string) =>
+  `${BRAND_COOKIE}=${encodeURIComponent(name)}; path=/; max-age=${DAY_SECONDS}; samesite=lax`;
+
 export const clearedSessionCookie = () => `${SESSION_COOKIE}=; path=/; max-age=0; samesite=lax`;
 
 /** "mm_7f3a": enough to recognise, short enough to read. */

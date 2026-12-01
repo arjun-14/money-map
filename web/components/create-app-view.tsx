@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import {
   SESSION_COOKIE,
   clearedSessionCookie,
+  brandCookie,
   createAppRequest,
   isSessionId,
   newSessionId,
@@ -64,6 +65,7 @@ export function CreateAppView() {
     setError(null);
     try {
       document.cookie = sessionCookie(session); // the API reads it to know whose app this is
+      document.cookie = brandCookie(preview.name);
       const res = await fetch("/api/apps", {
         method: "POST",
         headers: { "content-type": "application/json" },

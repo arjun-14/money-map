@@ -1,8 +1,10 @@
+import { cookies } from "next/headers";
 import Link from "next/link";
 
 import { AppSwitcher } from "@/components/app-switcher";
 import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { BRAND_COOKIE, SESSION_COOKIE } from "@/lib/create-app";
 
 const NAV = [
   { id: "first-dollar", label: "Your first dollar", href: "/pricing" },
@@ -13,20 +15,23 @@ const NAV = [
   { id: "playground", label: "Pricing playground", href: "/playground" },
 ];
 
-export function AppShell({
+export async function AppShell({
   children,
   active = "first-dollar",
 }: {
   children: React.ReactNode;
   active?: string;
 }) {
+  // The server knows from the cookies whether this is a visitor's app, so the sidebar box is there on the first paint.
+  const jar = await cookies();
+  const initialBrand = jar.get(SESSION_COOKIE)?.value ? (jar.get(BRAND_COOKIE)?.value ?? null) : null;
   return (
     <div className="flex min-h-screen flex-wrap">
       <aside className="flex min-w-[200px] max-w-[240px] flex-[1_1_220px] flex-col gap-7 border-r border-border bg-card px-5 py-7">
         <Link href="/" aria-label="Money Map home" className="self-start">
           <Logo size={30} wordmark />
         </Link>
-        <AppSwitcher />
+        <AppSwitcher initialBrand={initialBrand ? decodeURIComponent(initialBrand) : null} />
         <nav aria-label="Main" className="flex flex-col gap-1 text-sm font-medium">
           {NAV.map((item) =>
             item.href ? (
