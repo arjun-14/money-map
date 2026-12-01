@@ -1,0 +1,12 @@
+# Same DuckDB file the API writes to. DB_PATH is set by the API (and by tests) before dbt runs.
+money_map:
+  target: local
+  outputs:
+    local:
+      type: duckdb
+      path: "{{ env_var('DB_PATH', 'data/moneymap.duckdb') }}"
+      schema: main
+      threads: 1
+
+config:
+  send_anonymous_usage_stats: false

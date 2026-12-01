@@ -1,0 +1,15 @@
+version: 2
+
+sources:
+  - name: stripe_raw
+    description: Copies of Stripe's own objects, loaded by api/ingest.py. Stripe is the source of truth.
+    schema: main
+    tables:
+      - name: raw_balance_transactions
+        columns:
+          - name: txn_id
+            data_tests: [unique, not_null]
+      - name: raw_payouts
+        columns:
+          - name: payout_id
+            data_tests: [unique, not_null]

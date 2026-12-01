@@ -91,6 +91,37 @@ class RunInvoice:
 
 
 @dataclass(frozen=True)
+class BalanceTxn:
+    """One row of Stripe's balance: a charge, refund, dispute or payout. Money is integer minor units.
+
+    `amount` moves the balance by its gross value, `fee` is what Stripe kept, `net` is amount minus fee.
+    """
+
+    txn_id: str
+    type: str  # charge, refund, adjustment, payout, ...
+    category: str  # Stripe's reporting_category: charge, refund, dispute, payout, ...
+    amount: int
+    fee: int
+    net: int
+    currency: str
+    created: int  # unix seconds
+    available_on: int
+    description: str | None
+    source_id: str | None  # the charge, refund, dispute or payout behind this row
+    payout_id: str | None  # the payout that carried this row to the bank, once there is one
+
+
+@dataclass(frozen=True)
+class PayoutRecord:
+    payout_id: str
+    amount: int
+    currency: str
+    created: int
+    arrival_date: int
+    status: str
+
+
+@dataclass(frozen=True)
 class LaneReading:
     invoices: list[RunInvoice]
     subscription_status: str  # "active", "canceled", ...
@@ -344,6 +375,33 @@ class StripeGateway:
         for clock in clocks.data:
             if (clock.name or "").startswith(self.UPGRADE_CLOCK_PREFIX):
                 self._client.v1.test_helpers.test_clocks.delete(clock.id)
+
+    def list_payouts(self) -> list[PayoutRecord]:
+        return [
+            PayoutRecord(
+                payout_id=p.id, amount=p.amount, currency=p.currency, created=p.created,
+                arrival_date=p.arrival_date, status=p.status,
+            )
+            for p in self._client.v1.payouts.list(params={"limit": 100}).auto_paging_iter()
+        ]
+
+    def list_balance_transactions(self) -> list[BalanceTxn]:
+        """Every balance transaction, each marked with the payout that carried it (if any)."""
+        carried_by: dict[str, str] = {}
+        for payout in self.list_payouts():
+            rows = self._client.v1.balance_transactions.list(params={"payout": payout.payout_id, "limit": 100})
+            for row in rows.auto_paging_iter():
+                if row.type != "payout":  # the payout's own row is the transfer, not something it carried
+                    carried_by[row.id] = payout.payout_id
+        return [
+            BalanceTxn(
+                txn_id=t.id, type=t.type, category=t.reporting_category, amount=t.amount, fee=t.fee, net=t.net,
+                currency=t.currency, created=t.created, available_on=t.available_on,
+                description=getattr(t, "description", None), source_id=getattr(t, "source", None),
+                payout_id=carried_by.get(t.id),
+            )
+            for t in self._client.v1.balance_transactions.list(params={"limit": 100}).auto_paging_iter()
+        ]
 
     def create_checkout_session(self, price_id: str, success_url: str, cancel_url: str) -> str:
         session = self._client.v1.checkout.sessions.create(

@@ -9,3 +9,7 @@ node_modules/
 web/e2e/results/
 web/test-results/
 web/playwright-report/
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
+dbt/.user.yml

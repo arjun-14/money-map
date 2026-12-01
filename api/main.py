@@ -5,7 +5,11 @@ import stripe as stripe_lib
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel
 
+import re
+
 from api.db import connect
+from api.flow import STEPS, FlowStore, build_models
+from api.ingest import ingest
 from api.runs import RunStore, Scenario, new_run_id, play_year
 from api.gateway import PaymentNotFound, ProductNotSeeded
 from api.upgrades import (
@@ -21,13 +25,16 @@ class ConfirmUpgradeRequest(BaseModel):
     day: int
 
 
-def create_app(stripe, db_path: str, webhook_secret: str, web_url: str, run_executor=None) -> FastAPI:
+def create_app(stripe, db_path: str, webhook_secret: str, web_url: str, run_executor=None, refresh_on_start: bool = False) -> FastAPI:
     app = FastAPI(title="Money Map API")
     web_url = web_url.rstrip("/")  # a URL pasted into a dashboard often ends in "/"
     con = connect(db_path)
+    app.state.con = con  # so tests can close it: every open DuckDB file keeps its own worker threads
     runs = RunStore(con)  # takes a cursor per call: runs are written from a background thread
     runs.mark_interrupted_runs_stalled()
     upgrades = UpgradeStore(con)
+    flow = FlowStore(con)
+    ingest_lock = threading.Lock()
     start_lock = threading.Lock()
     upgrade_lock = threading.Lock()
     # Runs take minutes, so they play in a thread. Tests pass an executor that plays inline.
@@ -149,6 +156,46 @@ def create_app(stripe, db_path: str, webhook_secret: str, web_url: str, run_exec
             cancel_url=f"{web_url}/pricing",
         )
         return {"url": url}
+
+    def refresh_flow() -> None:
+        """Copy Stripe's balance transactions into DuckDB, then rebuild the dbt models over them."""
+        with ingest_lock:
+            ingest(stripe, con.cursor())
+            build_models(db_path)
+
+    def refresh_at_start() -> None:
+        # The free host wipes DuckDB on restart, so rebuild it from Stripe. A failure must not stop the API.
+        try:
+            refresh_flow()
+        except Exception as e:
+            print(f"Could not read Stripe at startup: {e}. Use POST /ingest to try again.")
+
+    if refresh_on_start:
+        run_executor(refresh_at_start)
+
+    @app.post("/ingest")
+    def run_ingest():
+        refresh_flow()
+        return {"ok": True}
+
+    def checked_month(month: str) -> str:
+        if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
+            raise HTTPException(status_code=422, detail="Month must look like 2026-11.")
+        return month
+
+    @app.get("/flow/months")
+    def flow_months():
+        return {"months": flow.months()}
+
+    @app.get("/flow")
+    def flow_for_month(month: str):
+        return flow.month(checked_month(month))
+
+    @app.get("/flow/transactions")
+    def flow_transactions(month: str, step: str):
+        if step not in STEPS:
+            raise HTTPException(status_code=422, detail=f"Step must be one of {', '.join(STEPS)}.")
+        return flow.transactions(checked_month(month), step)
 
     @app.post("/webhooks/stripe")
     async def stripe_webhook(request: Request):

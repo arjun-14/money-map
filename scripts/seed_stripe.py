@@ -11,6 +11,8 @@ import os
 import stripe
 from dotenv import load_dotenv
 
+from scripts.seed_flow import seed_flow
+
 # Yearly = 10 x monthly, i.e. "2 months free". Money is integer cents.
 PLANS = [("month", 900), ("year", 9000)]
 
@@ -54,6 +56,7 @@ def main() -> None:
         print(f"price   {price.id}  (${cents / 100:.2f} / {interval})")
         price_ids[interval] = price.id
 
+    seed_flow(client)
 
 
 if __name__ == "__main__":

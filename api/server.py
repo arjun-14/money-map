@@ -14,4 +14,5 @@ app = create_app(
     db_path=os.environ.get("DB_PATH", "data/moneymap.duckdb"),
     webhook_secret=os.environ["STRIPE_WEBHOOK_SECRET"],
     web_url=os.environ.get("WEB_URL", "http://localhost:3000"),
+    refresh_on_start=True,
 )

@@ -57,3 +57,9 @@ To confirm Stripe reached the webhook: Stripe Dashboard > Developers > Webhooks 
 - **Pricing page says "Plans are unavailable"**: the Render API is asleep (wait a minute and reload), `API_URL` is wrong on Vercel, or the key is missing Products/Prices read.
 - **Subscribe works but the success page can't find the payment**: check `WEB_URL` on Render, then the webhook deliveries in Stripe. The success page also re-reads from Stripe if the webhook is late, so this usually means the key lacks a read permission.
 - **Webhook deliveries show 400**: the signing secret on Render does not match that endpoint's secret.
+
+## Where the money goes (slice 5)
+
+- **Key permissions.** The API key needs **Balance transaction sources: Read**, **Payouts: Read** (Balance transactions are read through those). The seed key needs **PaymentIntents: Write**, **Refunds: Write**, **Payouts: Write** to create the refund, the dispute and the payout (`make seed`).
+- **A test bank account.** A new sandbox has no bank account, so Stripe refuses payouts ("you don't have any external accounts in that currency"). Dashboard (sandbox) > Settings > Business > Bank accounts and currencies > Add bank account. Use routing number `110000000` and account number `000123456789`. Then run `make seed` again to create the payout.
+- **Nothing to persist.** The Render free plan wipes DuckDB on restart. On startup the API re-reads balance transactions and payouts from Stripe and rebuilds the dbt models (a few seconds, in the background). The "Refresh from Stripe" button does the same on demand.

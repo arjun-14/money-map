@@ -1,0 +1,14 @@
+name: money_map
+version: "1.0.0"
+config-version: 2
+profile: money_map
+
+model-paths: ["models"]
+test-paths: ["tests"]
+
+models:
+  money_map:
+    staging:
+      +materialized: view
+    marts:
+      +materialized: table

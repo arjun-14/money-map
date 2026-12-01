@@ -1,0 +1,14 @@
+version: 2
+
+models:
+  - name: fct_flow_transactions
+    columns:
+      - name: step
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [charges, fees, refunds, disputes, payouts]
+  - name: fct_period_flow
+    columns:
+      - name: month
+        data_tests: [not_null]

@@ -38,6 +38,12 @@
   --cell-failed: #dc2626;
   --cell-failed-hatch: #fca5a5;
   --cell-ring: #c7d2fe; /* outline on a payment recovered by a retry */
+  --refund: #ec4899;
+  --refund-text: #be185d;
+  --band-net: #c7d2fe; /* money-flow bands: the soft colour of each part */
+  --band-fee: #fed7aa;
+  --band-refund: #fbcfe8;
+  --band-dispute: #fecaca;
   --radius: 1.25rem;
 }
 
@@ -75,6 +81,12 @@
   --cell-failed: #f87171;
   --cell-failed-hatch: #7f1d1d;
   --cell-ring: #5a60c8;
+  --refund: #f472b6;
+  --refund-text: #f9a8d4;
+  --band-net: #2f3470;
+  --band-fee: #5a3314;
+  --band-refund: #5b2142;
+  --band-dispute: #5c1d22;
 }
 
 @theme inline {
@@ -118,6 +130,12 @@
   --color-cell-covered: var(--cell-covered);
   --color-cell-failed: var(--cell-failed);
   --color-cell-ring: var(--cell-ring);
+  --color-refund: var(--refund);
+  --color-refund-text: var(--refund-text);
+  --color-band-net: var(--band-net);
+  --color-band-fee: var(--band-fee);
+  --color-band-refund: var(--band-refund);
+  --color-band-dispute: var(--band-dispute);
 
   --font-sans: var(--font-manrope), system-ui, sans-serif;
   --font-mono: var(--font-dm-mono), ui-monospace, monospace;

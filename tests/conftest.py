@@ -8,6 +8,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api.gateway import (
+    BalanceTxn,
+    PayoutRecord,
     LaneReading,
     PaymentDetails,
     PaymentNotFound,
@@ -84,6 +86,8 @@ class FakeStripe:
         self.payments: dict[str, PaymentDetails] = {}
         self.checkouts: list[dict] = []
         self.deleted_runs: list[str] = []
+        self.balance_txns: list[BalanceTxn] = []
+        self.payouts: list[PayoutRecord] = []
         # Yearly listed first on purpose: the API, not Stripe's ordering, decides display order.
         self.catalog = PlanCatalog(
             product_name="SafePlate Pro",
@@ -164,6 +168,12 @@ class FakeStripe:
         fee = stripe_fee(total)
         return UpgradeInvoice("in_upgrade", lines, total, "usd", "paid", fee, total - fee)
 
+    def list_balance_transactions(self) -> list[BalanceTxn]:
+        return list(self.balance_txns)
+
+    def list_payouts(self) -> list[PayoutRecord]:
+        return list(self.payouts)
+
     def create_checkout_session(self, price_id: str, success_url: str, cancel_url: str) -> str:
         self.checkouts.append(
             {"price_id": price_id, "success_url": success_url, "cancel_url": cancel_url}
@@ -216,7 +226,8 @@ def client(db_path, stripe_fake):
         web_url="http://localhost:3000",
         run_executor=lambda job: job(),  # play the year inline so tests are deterministic
     )
-    return TestClient(app)
+    yield TestClient(app)
+    app.state.con.close()
 
 
 def deliver(client, body: bytes, signature: str | None = None):

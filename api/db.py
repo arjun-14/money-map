@@ -30,6 +30,7 @@ def connect(path: str) -> duckdb.DuckDBPyConnection:
     con.execute(SCHEMA)
     con.execute(RUN_SCHEMA)
     con.execute(UPGRADE_SCHEMA)
+    con.execute(RAW_SCHEMA)
     # Databases created before the interval column existed (local dev) keep working.
     con.execute("ALTER TABLE payments ADD COLUMN IF NOT EXISTS interval VARCHAR")
     return con
@@ -70,5 +71,32 @@ CREATE TABLE IF NOT EXISTS upgrades (
     day INTEGER,
     result_json VARCHAR,
     created_at TIMESTAMP DEFAULT current_timestamp
+);
+"""
+
+# Copies of Stripe's balance transactions and payouts. dbt models read these; Stripe stays the source of truth.
+RAW_SCHEMA = """
+CREATE TABLE IF NOT EXISTS raw_balance_transactions (
+    txn_id VARCHAR PRIMARY KEY,
+    type VARCHAR NOT NULL,
+    category VARCHAR NOT NULL,
+    amount BIGINT NOT NULL,
+    fee BIGINT NOT NULL,
+    net BIGINT NOT NULL,
+    currency VARCHAR NOT NULL,
+    created BIGINT NOT NULL,
+    available_on BIGINT,
+    description VARCHAR,
+    source_id VARCHAR,
+    payout_id VARCHAR
+);
+
+CREATE TABLE IF NOT EXISTS raw_payouts (
+    payout_id VARCHAR PRIMARY KEY,
+    amount BIGINT NOT NULL,
+    currency VARCHAR NOT NULL,
+    created BIGINT NOT NULL,
+    arrival_date BIGINT NOT NULL,
+    status VARCHAR NOT NULL
 );
 """
