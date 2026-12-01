@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { useApp } from "@/components/use-app";
@@ -163,13 +164,12 @@ export function PaymentView({ sessionId }: { sessionId: string | null }) {
               <div className="font-bold">Next: fast forward a year</div>
               <div className="text-sm text-muted-foreground">Watch renewals, an upgrade, and a card that fails.</div>
             </div>
-            <button
-              type="button"
-              disabled
-              className="w-full rounded-xl bg-primary px-[18px] py-3 text-sm font-semibold text-primary-foreground opacity-50"
+            <Link
+              href="/time-machine"
+              className="block w-full rounded-xl bg-primary px-[18px] py-3 text-center text-sm font-semibold text-primary-foreground transition hover:brightness-110"
             >
-              Open the time machine · coming soon
-            </button>
+              Open the time machine
+            </Link>
           </section>
         </div>
       </div>
