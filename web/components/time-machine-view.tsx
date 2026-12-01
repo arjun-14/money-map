@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/money";
+import type { PlanCatalog } from "@/lib/plans";
 import {
   cellsFor,
   clickCell,
@@ -90,6 +91,10 @@ function EventIcon({ path }: { path: string }) {
 
 export function TimeMachineView() {
   const [plans, setPlans] = useState<Plan[]>(DEFAULT_PLANS);
+  // The prices of the app these screens are running on (SafePlate's, or the visitor's own).
+  const [catalog, setCatalog] = useState<PlanCatalog | null>(null);
+  const price = (interval: Plan) => catalog?.plans.find((p) => p.interval === interval);
+  const hasYearly = !catalog || !!price("year");
   const [events, setEvents] = useState<PlacedEvent[]>([]);
   const [selected, setSelected] = useState<EventType | null>(null);
   const [run, setRun] = useState<Run | null>(null);
@@ -103,6 +108,17 @@ export function TimeMachineView() {
   const adopt = useCallback((next: Run) => {
     setPlans(next.lanes.map((l) => l.interval));
     setEvents(next.lanes.flatMap((l, lane) => l.events.map((e) => ({ lane, month: e.month, type: e.type }))));
+  }, []);
+
+  useEffect(() => {
+    fetch("/api/plans", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: PlanCatalog | null) => {
+        if (!body) return;
+        setCatalog(body);
+        if (!body.plans.some((p) => p.interval === "year")) setPlans(["month", "month", "month"]); // no yearly price to subscribe to
+      })
+      .catch(() => {});
   }, []);
 
   const fetchRun = useCallback(async (path: string): Promise<Run | null> => {
@@ -309,7 +325,7 @@ export function TimeMachineView() {
                 <div className="flex shrink-0 flex-col gap-1.5 sm:w-[180px]">
                   <div className="text-[15px] font-extrabold">{name}</div>
                   <div role="group" aria-label={`${name} plan`} className="inline-flex self-start rounded-[10px] bg-subtle p-[3px]">
-                    {(["month", "year"] as const).map((interval) => (
+                    {(hasYearly ? (["month", "year"] as const) : (["month"] as const)).map((interval) => (
                       <button
                         key={interval}
                         type="button"
@@ -325,7 +341,8 @@ export function TimeMachineView() {
                           plans[lane] === interval ? "bg-card text-accent-text shadow-sm" : "text-muted-foreground hover:text-foreground"
                         }`}
                       >
-                        {interval === "month" ? "Monthly $9" : "Yearly $90"}
+                        {interval === "month" ? "Monthly" : "Yearly"}
+                        {price(interval) ? ` ${formatMoney(price(interval)!.amount, price(interval)!.currency).replace(/\.00$/, "")}` : ""}
                       </button>
                     ))}
                   </div>
