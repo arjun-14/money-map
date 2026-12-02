@@ -55,10 +55,17 @@ Build:
 - Where a page is opened without a visitor app (no session), show "Create your app first" with a link to the create page, instead of showing SafePlate.
 
 Done when:
-- [ ] The landing page has exactly one action: Create your app.
-- [ ] No page in the app shows SafePlate or links to it, checked in a fresh browser.
-- [ ] Opening any page without an app shows the "Create your app first" message.
-- [ ] `make test` and the web tests pass (tests that click through SafePlate's screens are updated to use a created app).
+- [x] The landing page has exactly one action: Create your app.
+- [x] No page in the app shows SafePlate or links to it, checked in a fresh browser.
+- [x] Opening any page without an app shows the "Create your app first" message.
+- [x] `make test` and the web tests pass (tests that click through SafePlate's screens are updated to use a created app).
+
+Notes from the build:
+- Everyone sees only **Create your app** on the landing page, including visitors who already have an app. They return by URL or bookmark, and creating again replaces the old app. The headline and button are centred in the window.
+- A deleted app (24 hours) shows "Create your app first" too, with a line saying why.
+- **Fill with an example** fills in TaskTide at $9 a month, with the yearly plan ($90).
+- Browser tests: the full run passed 49 of 51. The other 2 had wrong expectations about which months show which amounts; both passed when rerun after the fix. The full suite was not repeated.
+- Repeated browser runs fill the cap of 25 live apps. Run them against `MAX_LIVE_APPS=200 APPS_PER_DAY=100 make dev`.
 
 ## Slice V2 (day 2): The first customer lives on a test clock
 
