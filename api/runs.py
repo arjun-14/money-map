@@ -20,6 +20,9 @@ TOGETHER = 5
 # Events that decline the renewal charge: a yearly plan has no renewal inside the year.
 DECLINE_EVENTS = ("fail", "recover")
 HOUR = 3600
+# Stripe keeps a renewal as a draft this long when a webhook endpoint or listener never acknowledges its
+# `invoice.created` event, then finalizes and charges it anyway.
+HELD_FOR = 72 * HOUR
 # Every run starts on the same sandbox date, so results are deterministic: 2026-12-01 00:00 UTC.
 START_YEAR, START_MONTH = 2026, 12
 
@@ -357,32 +360,50 @@ def play_first_year(gateway, store: RunStore, run_id: str, scenario: dict, first
                 handles[lane] = replace(handle, subscription_id=made_id)
                 store.save_lane(run_id, lane, handles[lane])
 
-        def reach(period: int) -> None:
+        def read(period: int, lanes) -> dict[int, dict]:
+            return dict(zip(lanes, together(lambda lane: result(lane, period), lanes)))
+
+        def reach(period: int) -> dict[int, dict]:
+            """Take every clock through this period's billing, and say what each customer was charged."""
             join(period)
+            billed_at = period_start(first.anchor, period)
             # Stripe charges a renewal about an hour after creating it: stop one hour past the billing time.
-            target = period_start(first.anchor, period) + HOUR
+            target = billed_at + HOUR
             for lane, handle in enumerate(handles):
                 declines = events[lane].get(period) in DECLINE_EVENTS
                 if declines and gateway.run_clock_time(handle.clock_id) < target and not cancelled(lane):
                     gateway.apply_card_fail(handle.customer_id, subscription_id=subscription_of_first(lane))
             advance({lane: target for lane in range(len(handles))})
+            results = read(period, range(len(handles)))
+
+            # A renewal still waiting was held back. Move just those clocks past the hold, so Stripe charges it.
+            held = [lane for lane in results if results[lane]["status"] == "pending"]
+            advance({lane: billed_at + HELD_FOR + HOUR for lane in held})
+            results.update(read(period, held))
+
             retries = {}
             for lane, handle in enumerate(handles):
-                if events[lane].get(period) == "recover" and result(lane, period)["status"] == "failed":
+                if events[lane].get(period) == "recover" and results[lane]["status"] == "failed":
                     # The first attempt has failed. Give the customer a good card, then move past Stripe's retry time.
                     retry_at = gateway.next_retry_at(handle.customer_id)
                     gateway.apply_good_card(handle.customer_id, subscription_id=subscription_of_first(lane))
                     retries[lane] = retry_at + HOUR
             advance(retries)
+            results.update(read(period, list(retries)))
+
+            # Never save an uncharged period as if it were settled, or cancel someone while their invoice waits:
+            # Stripe never charges a draft after its subscription is cancelled.
+            for lane, found in results.items():
+                if found["status"] == "pending":
+                    raise RuntimeError(f"Stripe has not charged {specs[lane]['name']}'s renewal yet.")
+            return results
 
         wait_until_ready(gateway, handles, sleep)  # a clock may still be moving from before a restart
         saved = store.saved_months(run_id, len(specs))
         for period in range(MONTHS):
             if period not in saved:
-                if period:
-                    reach(period)
-                results = together(lambda lane: result(lane, period), range(len(specs)))
-                for lane, found in enumerate(results):
+                results = reach(period) if period else read(period, range(len(specs)))
+                for lane, found in results.items():
                     store.save_month(run_id, lane, period, found)
             # Leaving lands after that period's renewal is charged, so only later periods are cancelled.
             for lane, handle in enumerate(handles):

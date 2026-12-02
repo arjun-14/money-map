@@ -4,6 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from api.runs import Scenario
+from tests.conftest import HELD_FOR
 from tests.test_first_year import DEC_14, at, fail_once, first_payer, play
 
 
@@ -147,3 +148,71 @@ def test_a_year_stripe_could_not_play_is_refused(lanes, why):
 
 def test_ten_customers_fit_in_a_year():
     assert len(Scenario.model_validate({"lanes": [joiner(f"c{i}") for i in range(10)]}).lanes) == 10
+
+
+# Stripe can hold a renewal as a draft for 72 hours, when a webhook never acknowledges `invoice.created`.
+
+def hold_renewals(stripe_fake, first, seconds=HELD_FOR):
+    """Every customer's renewals wait as drafts from now on, the ones added later too."""
+    stripe_fake.run_customers[first.customer_id].held_for = seconds
+    real = stripe_fake.create_lane_customer
+
+    def create(*args):
+        clock_id, customer_id = real(*args)
+        stripe_fake.run_customers[customer_id].held_for = seconds
+        return clock_id, customer_id
+
+    stripe_fake.create_lane_customer = create
+
+
+def test_a_renewal_stripe_holds_back_is_waited_out_so_no_period_is_saved_uncharged(stripe_fake, db_path):
+    first, store, scenario = first_payer(stripe_fake, db_path)
+    add(scenario, store, joiner(join=3))
+    hold_renewals(stripe_fake, first)
+
+    run = play(stripe_fake, store, scenario, first)
+
+    assert run["status"] == "done", run["error"]
+    assert statuses(run, 0) == ["paid"] * 12
+    assert statuses(run, 1) == ["not_joined"] * 3 + ["paid"] * 9
+    assert billed(stripe_fake, "Marco") == [at(2027, m, 14, 15, 32) for m in range(3, 12)]  # still on their day
+    assert run["totals"]["charged"] == (12 + 9) * 900
+
+
+def test_someone_leaving_on_a_held_renewal_is_charged_for_it_before_they_are_cancelled(stripe_fake, db_path):
+    first, store, scenario = first_payer(stripe_fake, db_path)
+    add(scenario, store, joiner(join=3, events=[{"month": 7, "type": "leave"}]))
+    hold_renewals(stripe_fake, first)
+
+    run = play(stripe_fake, store, scenario, first)
+
+    assert statuses(run, 1) == ["not_joined"] * 3 + ["paid"] * 5 + ["cancelled"] * 4
+
+
+def test_a_held_renewal_still_declines_and_recovers_as_asked(stripe_fake, db_path):
+    first, store, scenario = first_payer(stripe_fake, db_path)
+    add(scenario, store, joiner("Ana", join=1, events=[{"month": 4, "type": "recover"}]),
+        joiner("Ben", join=1, events=[{"month": 6, "type": "fail"}]))
+    hold_renewals(stripe_fake, first)
+
+    run = play(stripe_fake, store, scenario, first)
+
+    assert run["status"] == "done", run["error"]
+    assert [m["attempts"] for m in run["lanes"][1]["months"]] == [0] + [1] * 3 + [2] + [1] * 7
+    assert statuses(run, 1) == ["not_joined"] + ["paid"] * 11
+    assert statuses(run, 2) == ["not_joined"] + ["paid"] * 5 + ["failed"] + ["cancelled"] * 5
+
+
+def test_a_renewal_that_is_never_charged_stops_the_year_instead_of_passing_as_done(stripe_fake, db_path):
+    first, store, scenario = first_payer(stripe_fake, db_path)
+    add(scenario, store, joiner(join=3, events=[{"month": 4, "type": "leave"}]))
+    hold_renewals(stripe_fake, first, seconds=30 * 86400)
+    stripe_fake.run_customers[first.customer_id].held_for = None  # only Marco's
+
+    run = play(stripe_fake, store, scenario, first)
+
+    assert run["status"] == "failed"
+    assert "not charged Marco's renewal" in run["error"]
+    assert len(run["lanes"][1]["months"]) == 4  # the unpaid period is not saved
+    marco = next(c for c in stripe_fake.run_customers.values() if c.name == "Marco")
+    assert marco.status == "active"  # leaving now would strand the draft for good

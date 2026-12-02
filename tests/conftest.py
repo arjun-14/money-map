@@ -3,7 +3,7 @@ import hashlib
 import hmac
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 
 import pytest
@@ -74,6 +74,7 @@ def renewals_between(anchor: int, start: int, end: int) -> list[int]:
 
 
 RETRY_AFTER = 157_000  # seconds from the failed attempt to Stripe's next one: about 43.6 hours, as probed
+HELD_FOR = 72 * 3600  # how long a renewal waits as a draft when a webhook never acknowledged invoice.created
 
 
 class FakeRunCustomer:
@@ -88,6 +89,7 @@ class FakeRunCustomer:
         self.key = key or name  # unique across visitors: ids must not collide in the one shared sandbox
         self.anchor = self.time = anchor
         self.card_declines = False
+        self.held_for: int | None = None  # set to make renewals wait as drafts, as the sandbox once did
         self.status = "none"
         self.canceled_at: int | None = None
         self.invoices: list[RunInvoice] = []
@@ -121,12 +123,32 @@ class FakeRunCustomer:
         else:
             self.invoices[-1] = self._paid(len(self.invoices) - 1, last.billed_at, last.amount, 2)
 
+    def _renew(self, at: int) -> None:
+        if self.held_for is None:
+            self._bill(at)
+        else:
+            n = len(self.invoices)
+            self.invoices.append(RunInvoice(f"in_{self.key}_{n}", PRICE[self.interval], "usd", "draft", at, 0, None, 0, 0))
+
+    def _release(self, by: int) -> None:
+        """Finalize and charge a held draft whose wait is over. One cancelled meanwhile is never charged."""
+        last = self.invoices[-1] if self.invoices else None
+        if last is None or last.status != "draft" or self.status != "active" or last.billed_at + self.held_for > by:
+            return
+        self.invoices.pop()
+        self._bill(last.billed_at)
+        if self.card_declines:
+            charged_at = last.billed_at + self.held_for
+            self.invoices[-1] = replace(self.invoices[-1], next_attempt_at=charged_at + RETRY_AFTER)
+
     def advance(self, to: int) -> None:
         assert to > self.time, "Stripe never moves a test clock backwards"
         for boundary in renewals_between(self.anchor, self.time, to):
+            self._release(boundary)
             self._retry_due(boundary)
             if self.status == "active" and self.interval == "month":
-                self._bill(boundary)
+                self._renew(boundary)
+        self._release(to)
         self._retry_due(to)
         self.time = to
 
