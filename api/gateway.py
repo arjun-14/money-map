@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from stripe import InvalidRequestError
 
@@ -603,6 +603,23 @@ class StripeGateway:
                 continue
         return charges
 
+    def _billed_at(self, customers: set[str]) -> dict[str, int]:
+        """When each payment was billed on the sandbox clock, by payment intent.
+
+        Stripe stamps a balance transaction with real time, so a year played on a test clock all lands in the
+        month it was played. The invoice carries the simulated date, which is the one the founder should see."""
+        billed = {}
+        for customer in sorted(customers):
+            try:
+                page = self._client.v1.invoices.list(params={"customer": customer, "limit": 100, "expand": ["data.payments"]})
+                for invoice in page.auto_paging_iter():
+                    for p in invoice.payments.data:
+                        if p.payment.type == "payment_intent":
+                            billed[p.payment.payment_intent] = invoice.created
+            except InvalidRequestError:
+                continue
+        return billed
+
     @staticmethod
     def _balance_txn(t, source_id) -> BalanceTxn:
         return BalanceTxn(
@@ -622,7 +639,12 @@ class StripeGateway:
         keeping everything else, payouts included.
         """
         if only_customers is not None:
-            return [self._balance_txn(c.balance_transaction, c.id) for c in self._customer_charges(only_customers)]
+            billed = self._billed_at(only_customers)
+            rows = []
+            for c in self._customer_charges(only_customers):
+                row = self._balance_txn(c.balance_transaction, c.id)
+                rows.append(replace(row, created=billed.get(getattr(c, "payment_intent", None), row.created)))
+            return rows
         claimed = {c.id for c in self._customer_charges(exclude_customers)} if exclude_customers else set()
         return [
             self._balance_txn(t, getattr(t, "source", None))

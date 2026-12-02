@@ -66,7 +66,7 @@ def test_visitor_runs_are_not_mistaken_for_safeplates_latest_run():
 def customer_charge(charge_id, customer, txn_id):
     """A charge as Stripe returns it with its balance transaction expanded."""
     return obj({
-        "id": charge_id, "object": "charge", "customer": customer,
+        "id": charge_id, "object": "charge", "customer": customer, "payment_intent": f"pi_{charge_id}",
         "balance_transaction": txn(txn_id, "charge", "charge", 900, 56, charge_id),
     })
 
@@ -79,9 +79,11 @@ class LedgerWithCharges(LedgerClient):
         self.charge_calls: list[dict] = []
         self.ledger_calls: list[dict] = []
         self.charges_by_customer = charges_by_customer
+        self.invoices_by_customer: dict[str, list] = {}
         ledger = self.v1.balance_transactions.list
         self.v1.balance_transactions.list = lambda params=None: self.ledger_calls.append(params) or ledger(params)
         self.v1.charges = SimpleNamespace(list=self._charges)
+        self.v1.invoices = SimpleNamespace(list=lambda params=None: ledger_paged(self.invoices_by_customer.get(params["customer"], [])))
 
     def _charges(self, params=None):
         self.charge_calls.append(params)
@@ -145,3 +147,17 @@ def test_asking_for_everything_reads_the_ledger_once_and_looks_up_no_customers()
 
     assert ids(rows) == {"txn_mine", "txn_safeplate", "txn_po"}
     assert client.charge_calls == []
+
+
+def test_a_visitors_charge_is_dated_by_the_invoice_on_the_sandbox_clock_not_by_the_real_ledger_time():
+    client = ledger_client()  # txn_mine is stamped with real time by Stripe
+    real = client.charges_by_customer["cus_visitor"][0].balance_transaction.created
+    simulated = real + 60 * 60 * 24 * 300
+    client.invoices_by_customer["cus_visitor"] = [obj({
+        "id": "in_1", "created": simulated,
+        "payments": {"data": [{"payment": {"type": "payment_intent", "payment_intent": "pi_ch_mine"}}]},
+    })]
+
+    rows = StripeGateway(client=client).list_balance_transactions(only_customers={"cus_visitor"})
+
+    assert rows[0].created == simulated != real
