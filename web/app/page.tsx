@@ -5,8 +5,8 @@ import { ThemeToggle } from "@/components/theme-toggle";
 
 export default function Welcome() {
   return (
-    <div className="min-h-screen px-8 pb-14 pt-10">
-      <div className="mx-auto flex max-w-[980px] flex-col gap-10">
+    <div className="flex min-h-screen flex-col px-8 py-10">
+      <div className="mx-auto flex w-full max-w-[980px] flex-1 flex-col gap-10">
         <header className="flex flex-wrap items-center justify-between gap-4">
           <Logo size={32} wordmark />
           <div className="flex items-center gap-3">
@@ -17,7 +17,7 @@ export default function Welcome() {
           </div>
         </header>
 
-        <div className="flex flex-col items-center gap-3.5 pt-6 text-center">
+        <div className="flex flex-1 flex-col items-center justify-center gap-3.5 pb-20 text-center">
           <h1 className="max-w-[760px] text-[52px] font-extrabold leading-[1.08] tracking-[-0.04em]">
             Follow every dollar from your customer to your bank
           </h1>
