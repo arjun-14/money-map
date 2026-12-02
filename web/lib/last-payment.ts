@@ -6,8 +6,8 @@ export type LastPayment = {
   interval: Interval;
   gross: number; // minor units
   currency: string;
-  /** Which app it was for: the visitor session cookie, or "" for the SafePlate demo. */
-  app?: string;
+  /** Which app it was for: the visitor's session id. */
+  app: string;
 };
 
 export const LAST_PAYMENT_KEY = "moneymap:last-payment";
@@ -24,14 +24,16 @@ export function parseLastPayment(raw: string | null): LastPayment | null {
       (v.interval === "month" || v.interval === "year") &&
       Number.isInteger(v.gross) &&
       typeof v.currency === "string" &&
-      v.currency
+      v.currency &&
+      typeof v.app === "string" &&
+      v.app
     ) {
       return {
         sessionId: v.sessionId,
         interval: v.interval,
         gross: v.gross,
         currency: v.currency,
-        app: typeof v.app === "string" ? v.app : "",
+        app: v.app,
       };
     }
   } catch {

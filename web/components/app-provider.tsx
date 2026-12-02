@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 import { NoApp } from "@/components/no-app";
 import { AppContext, UNKNOWN_APP, useApp, type AppState } from "@/components/use-app";
-import { brandName, clearedSessionCookie, sessionFromCookie } from "@/lib/create-app";
+import { clearedSessionCookie, sessionFromCookie } from "@/lib/create-app";
 
 /**
  * Loads the visitor's app once for the whole screen, so every part of it learns at the same moment that the app is
@@ -30,8 +30,8 @@ export function AppProvider({ initialBrand, children }: { initialBrand: string |
         const body = await res.json();
         setApp({
           status: "visitor",
-          brand: brandName(body.product.name),
-          original: body.original ?? UNKNOWN_APP.original,
+          brand: body.product.name,
+          original: body.original,
           ready: true,
           hasYearly: (body.plans ?? []).some((p: { interval: string }) => p.interval === "year"),
         });

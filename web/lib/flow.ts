@@ -2,20 +2,15 @@
 
 import { formatMoney } from "./money";
 
-export type StepId = "charges" | "fees" | "refunds" | "disputes" | "payouts";
+export type StepId = "charges" | "fees";
 
 export type Flow = {
   month: string; // "2026-11"
   currency: string;
   charged: number;
   fees: number; // negative: money Stripe kept
-  refunds: number; // negative
-  disputes: number; // negative
-  net: number; // charged + fees + refunds + disputes
-  paid_out: number; // carried to the bank by a payout
-  on_the_way: number; // net that is not in a payout yet
+  net: number; // charged + fees
   counts: Record<StepId, number>;
-  payouts: { id: string; amount: number; arrival_date: number; status: string }[];
 };
 
 export type FlowTransaction = {
@@ -28,7 +23,7 @@ export type FlowTransaction = {
   currency: string;
 };
 
-export type Tone = "charge" | "fee" | "refund" | "dispute" | "payout" | "balance";
+export type Tone = "charge" | "fee" | "balance";
 
 export type FlowRow = {
   id: StepId | "balance";
@@ -51,70 +46,32 @@ export function shortDate(unix: number): string {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** The two checks that make the screen trustworthy: the steps make net, and net is paid out or still waiting. */
+/** The check that makes the screen trustworthy: what was charged, less the fees, is what is left. */
 export function flowAddsUp(f: Flow): boolean {
-  return f.charged + f.fees + f.refunds + f.disputes === f.net && f.paid_out + f.on_the_way === f.net;
+  return f.charged + f.fees === f.net;
 }
 
 export function headline(f: Flow): { lead: string; rest: string } {
   if (f.charged === 0 && f.net === 0) {
     return { lead: "Nothing charged yet.", rest: "Pick another month, or make a payment." };
   }
-  const lead = `${formatMoney(f.charged, f.currency)} charged.`;
-  if (f.paid_out > 0) return { lead, rest: `${formatMoney(f.paid_out, f.currency)} reached your bank.` };
-  return { lead, rest: `You keep ${formatMoney(f.net, f.currency)}, not in your bank yet.` };
+  return {
+    lead: `${formatMoney(f.charged, f.currency)} charged.`,
+    rest: `You keep ${formatMoney(f.net, f.currency)}, not in your bank yet.`,
+  };
 }
 
 export function flowRows(f: Flow): FlowRow[] {
   const rows: FlowRow[] = [
     { id: "charges", label: "Charges", detail: plural(f.counts.charges, "payment"), amount: f.charged, tone: "charge", viewable: true },
-    {
-      id: "fees",
-      label: "Stripe fees",
-      detail: f.counts.disputes > 0 ? "2.9% + 30¢ on each payment, plus a flat fee for each dispute" : "2.9% + 30¢ on each payment",
-      amount: f.fees,
-      tone: "fee",
-      viewable: true,
-    },
+    { id: "fees", label: "Stripe fees", detail: "2.9% + 30¢ on each payment", amount: f.fees, tone: "fee", viewable: true },
   ];
-  if (f.counts.refunds > 0) {
-    rows.push({
-      id: "refunds",
-      label: "Refunds",
-      detail: `${plural(f.counts.refunds, "refund")} · Stripe kept its original fee`,
-      amount: f.refunds,
-      tone: "refund",
-      viewable: true,
-    });
-  }
-  if (f.counts.disputes > 0) {
-    rows.push({
-      id: "disputes",
-      label: "Disputes",
-      detail: `${plural(f.counts.disputes, "dispute")} · the customer's bank took the money back, and Stripe charged a dispute fee`,
-      amount: f.disputes,
-      tone: "dispute",
-      viewable: true,
-    });
-  }
-  if (f.counts.payouts > 0) {
-    const last = f.payouts[f.payouts.length - 1];
-    const when = last.status === "paid" ? "Arrived" : "Due";
-    rows.push({
-      id: "payouts",
-      label: "Payout to your bank",
-      detail: f.payouts.length === 1 ? `${when} ${shortDate(last.arrival_date)}` : `${f.payouts.length} payouts, last ${when.toLowerCase()} ${shortDate(last.arrival_date)}`,
-      amount: f.paid_out,
-      tone: "payout",
-      viewable: true,
-    });
-  }
-  if (f.on_the_way !== 0) {
+  if (f.net !== 0) {
     rows.push({
       id: "balance",
       label: "Still in your Stripe balance",
       detail: "Not in a payout yet. Stripe holds new charges for a couple of days first.",
-      amount: f.on_the_way,
+      amount: f.net,
       tone: "balance",
       viewable: false,
     });
@@ -122,15 +79,13 @@ export function flowRows(f: Flow): FlowRow[] {
   return rows;
 }
 
-export type Band = { id: "keep" | "fees" | "refunds" | "disputes"; y: number; h: number };
+export type Band = { id: "keep" | "fees"; y: number; h: number };
 
 /** Heights of the parts the charged money splits into, stacked from the top. Parts too thin to see get `minHeight`. */
 export function sankeyBands(f: Flow, height: number, minHeight: number): Band[] {
   const all: { id: Band["id"]; value: number }[] = [
     { id: "keep", value: Math.max(f.net, 0) },
     { id: "fees", value: Math.abs(f.fees) },
-    { id: "refunds", value: Math.abs(f.refunds) },
-    { id: "disputes", value: Math.abs(f.disputes) },
   ];
   const parts = all.filter((p) => p.value > 0);
   const total = parts.reduce((sum, p) => sum + p.value, 0);

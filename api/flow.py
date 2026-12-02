@@ -5,7 +5,7 @@ import threading
 from pathlib import Path
 
 DBT_DIR = Path(__file__).resolve().parent.parent / "dbt"
-STEPS = ("charges", "fees", "refunds", "disputes", "payouts")
+STEPS = ("charges", "fees")
 
 _dbt_lock = threading.Lock()  # dbt keeps global state, so one build at a time
 
@@ -51,45 +51,29 @@ class FlowStore:
         except duckdb.CatalogException:
             return []
 
-    def months(self, session: str | None = None) -> list[str]:
+    def months(self, session: str) -> list[str]:
         rows = self._query(
-            "SELECT DISTINCT month FROM fct_period_flow WHERE session = ? ORDER BY month DESC", [session or ""]
+            "SELECT DISTINCT month FROM fct_period_flow WHERE session = ? ORDER BY month DESC", [session]
         )
         return [r[0] for r in rows]
 
-    def month(self, month: str, session: str | None = None) -> dict:
+    def month(self, month: str, session: str) -> dict:
         row = self._query(
-            "SELECT currency, charged, fees, refunds, disputes, net, paid_out, on_the_way, "
-            "charge_count, fee_count, refund_count, dispute_count, payout_count "
+            "SELECT currency, charged, fees, net, charge_count, fee_count "
             "FROM fct_period_flow WHERE month = ? AND session = ?",
-            [month, session or ""],
+            [month, session],
         )
-        payouts = self._query(
-            "SELECT payout_id, amount, arrival_date, status FROM fct_flow_payouts "
-            "WHERE month = ? AND session = ? ORDER BY arrival_date",
-            [month, session or ""],
-        )
-        if not row:
-            return {
-                "month": month, "currency": "usd", "charged": 0, "fees": 0, "refunds": 0, "disputes": 0,
-                "net": 0, "paid_out": 0, "on_the_way": 0,
-                "counts": {"charges": 0, "fees": 0, "refunds": 0, "disputes": 0, "payouts": 0}, "payouts": [],
-            }
-        currency, charged, fees, refunds, disputes, net, paid_out, on_the_way, *counts = row[0]
+        currency, charged, fees, net, *counts = row[0] if row else ("usd", 0, 0, 0, 0, 0)
         return {
-            "month": month, "currency": currency, "charged": charged, "fees": fees, "refunds": refunds,
-            "disputes": disputes, "net": net, "paid_out": paid_out, "on_the_way": on_the_way,
+            "month": month, "currency": currency, "charged": charged, "fees": fees, "net": net,
             "counts": dict(zip(STEPS, counts)),
-            "payouts": [
-                {"id": p[0], "amount": p[1], "arrival_date": p[2], "status": p[3]} for p in payouts
-            ],
         }
 
-    def transactions(self, month: str, step: str, session: str | None = None) -> dict:
+    def transactions(self, month: str, step: str, session: str) -> dict:
         rows = self._query(
             "SELECT txn_id, type, description, source_id, created, amount, currency "
             "FROM fct_flow_transactions WHERE month = ? AND step = ? AND session = ? ORDER BY created, txn_id",
-            [month, step, session or ""],
+            [month, step, session],
         )
         keys = ["txn_id", "type", "description", "source_id", "created", "amount", "currency"]
         items = [dict(zip(keys, r)) for r in rows]

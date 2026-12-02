@@ -4,7 +4,7 @@ import { LastPaymentBanner } from "@/components/last-payment-banner";
 import { NoApp } from "@/components/no-app";
 import { SubscribeButton } from "@/components/subscribe-button";
 import { PlansError, getPlans } from "@/lib/api";
-import { brandName, sessionFromCookie } from "@/lib/create-app";
+import { sessionFromCookie } from "@/lib/create-app";
 import { formatMoney } from "@/lib/money";
 import { perInterval, yearlySavings, type Plan } from "@/lib/plans";
 
@@ -54,10 +54,10 @@ function PlanCard({
 }
 
 export async function PricingContent() {
+  const session = sessionFromCookie((await cookies()).toString());
+  if (!session) return <NoApp />;
   let catalog;
   try {
-    // The visitor's session is read here, outside the cached getPlans, and passed in so it is part of the cache key.
-    const session = sessionFromCookie((await cookies()).toString()) ?? undefined;
     catalog = await getPlans(session);
   } catch (e) {
     if (e instanceof PlansError && e.status === 404) {
@@ -79,7 +79,7 @@ export async function PricingContent() {
     <>
       <div>
         <div className="text-[13px] font-semibold text-muted-foreground">
-          {brandName(catalog.product.name)} · your first dollar
+          {catalog.product.name} · your first dollar
         </div>
         <h1 className="mt-1.5 text-[32px] font-extrabold tracking-[-0.03em]">Choose a plan</h1>
       </div>
@@ -92,9 +92,7 @@ export async function PricingContent() {
             name="Pro monthly"
             price={money(monthly)}
             per={perInterval("month")}
-            features={
-              catalog.product.name === "SafePlate Pro" ? ["Unlimited menu scans", "Allergen alerts"] : ["Full access", "Cancel any time"]
-            }
+            features={["Full access", "Cancel any time"]}
           >
             <SubscribeButton priceId={monthly.price_id} label="Subscribe monthly" />
           </PlanCard>

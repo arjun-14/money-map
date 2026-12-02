@@ -28,14 +28,6 @@ def test_a_created_app_shows_its_own_name_and_prices_on_the_pricing_page(client)
     assert {p["interval"]: p["amount"] for p in plans["plans"]} == {"month": 1200, "year": 12000}
 
 
-def test_without_a_session_safeplate_is_still_the_app(client):
-    create(client, A, name="TaskTide")
-
-    plans = get_as(client, None, "/plans").json()
-
-    assert plans["product"]["name"] == "SafePlate Pro"
-
-
 def test_two_visitors_never_see_each_others_app(client):
     create(client, A, name="TaskTide", month=1200)
     create(client, B, name="Lumen", month=700, yearly=False)
@@ -65,10 +57,6 @@ def test_a_visitors_plans_remember_the_prices_the_app_began_with(client):
 
     assert {p["interval"]: p["amount"] for p in plans["plans"]} == {"month": 1500, "year": 15000}
     assert plans["original"] == {"month": 1200, "year": 12000}
-
-
-def test_safeplates_plans_have_no_original_because_its_seeded_prices_are_fixed(client):
-    assert "original" not in get_as(client, None, "/plans").json()
 
 
 def test_a_key_without_products_write_gets_a_clear_message_not_a_crash(client, stripe_fake):

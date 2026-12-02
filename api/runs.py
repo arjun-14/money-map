@@ -23,8 +23,6 @@ HOUR = 3600
 # Stripe keeps a renewal as a draft this long when a webhook endpoint or listener never acknowledges its
 # `invoice.created` event, then finalizes and charges it anyway.
 HELD_FOR = 72 * HOUR
-# Every run starts on the same sandbox date, so results are deterministic: 2026-12-01 00:00 UTC.
-START_YEAR, START_MONTH = 2026, 12
 
 
 class Event(BaseModel):
@@ -54,14 +52,8 @@ class Lane(BaseModel):
 
 
 class Scenario(BaseModel):
-    # A visitor's first lane is their checkout customer. SafePlate's frozen year has three.
+    # The first lane is the checkout customer.
     lanes: list[Lane] = Field(min_length=1, max_length=MAX_LANES)
-
-
-def month_start(n: int) -> int:
-    """Unix time of the 1st of the n-th month of the run (0 = the signup month), 00:00 UTC."""
-    index = START_MONTH - 1 + n
-    return int(datetime(START_YEAR + index // 12, index % 12 + 1, 1, tzinfo=timezone.utc).timestamp())
 
 
 def period_start(anchor: int, n: int) -> int:
@@ -103,9 +95,7 @@ class RunStore:
         request threads each get their own short-lived cursor."""
         return self._db.cursor()
 
-    def create(
-        self, run_id: str, scenario: dict, session: str | None = None, first_customer_id: str | None = None
-    ) -> None:
+    def create(self, run_id: str, scenario: dict, session: str, first_customer_id: str) -> None:
         self.con.execute(
             "INSERT INTO runs (run_id, scenario_json, status, session, first_customer_id) VALUES (?, ?, 'running', ?, ?)",
             [run_id, json.dumps(scenario), session, first_customer_id],
@@ -132,8 +122,8 @@ class RunStore:
         ).fetchall()
         return {lane: (clock, customer, subscription) for lane, clock, customer, subscription in rows}
 
-    def remember_customers(self, session: str, customer_ids: list[str], run_id: str | None = None) -> None:
-        """Stripe has one ledger for the sandbox: these customers' charges belong to this visitor's app."""
+    def remember_customers(self, session: str, customer_ids: list[str], run_id: str) -> None:
+        """The customers added for a year. Stripe has one ledger for the sandbox: their charges are this visitor's."""
         for customer_id in customer_ids:
             self.con.execute(
                 "INSERT OR REPLACE INTO visitor_customers (customer_id, session, run_id) VALUES (?, ?, ?)",
@@ -144,9 +134,6 @@ class RunStore:
         """The customers added for one year."""
         rows = self.con.execute("SELECT customer_id FROM visitor_customers WHERE run_id = ?", [run_id]).fetchall()
         return {r[0] for r in rows}
-
-    def forget_customer(self, customer_id: str) -> None:
-        self.con.execute("DELETE FROM visitor_customers WHERE customer_id = ?", [customer_id])
 
     def session_of(self, run_id: str) -> str | None:
         row = self.con.execute("SELECT session FROM runs WHERE run_id = ?", [run_id]).fetchone()
@@ -180,17 +167,16 @@ class RunStore:
         """A run still "running" when the app starts lost its thread (restart or redeploy)."""
         self.con.execute("UPDATE runs SET status = 'stalled', error = 'The server restarted mid-run.' WHERE status = 'running'")
 
-    def last_run_id(self, session: str | None = None, first_customer_id: str | None = None) -> str | None:
+    def last_run_id(self, session: str, first_customer_id: str) -> str | None:
         row = self.con.execute(
-            "SELECT run_id FROM runs WHERE session IS NOT DISTINCT FROM ? "
-            "AND first_customer_id IS NOT DISTINCT FROM ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            "SELECT run_id FROM runs WHERE session = ? AND first_customer_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
             [session, first_customer_id],
         ).fetchone()
         return row[0] if row else None
 
-    def active_run_id(self, session: str | None = None) -> str | None:
+    def active_run_id(self, session: str) -> str | None:
         row = self.con.execute(
-            "SELECT run_id FROM runs WHERE status = 'running' AND session IS NOT DISTINCT FROM ? LIMIT 1", [session]
+            "SELECT run_id FROM runs WHERE status = 'running' AND session = ? LIMIT 1", [session]
         ).fetchone()
         return row[0] if row else None
 
@@ -231,7 +217,7 @@ def summarize(lanes: list[dict]) -> dict:
             {"name": lane["name"], "plan": lane["interval"], "charged": charged, "fees": fees, "keep": charged - fees}
         )
     charged, fees = sum(c["charged"] for c in by_customer), sum(c["fees"] for c in by_customer)
-    totals = {"charged": charged, "fees": fees, "refunds": 0, "keep": charged - fees, "currency": "usd"}
+    totals = {"charged": charged, "fees": fees, "keep": charged - fees, "currency": "usd"}
     return {"totals": totals, "by_customer": by_customer}
 
 
@@ -255,52 +241,6 @@ def wait_until_ready(gateway, handles, sleep) -> None:
         pending = [h for h, done in zip(pending, ready) if not done]
         if pending:
             sleep(1.5)
-
-
-def play_year(
-    gateway, store: RunStore, run_id: str, scenario: dict, sleep=time.sleep, session: str | None = None
-) -> None:
-    """Create the clocks, then advance them one month at a time, saving each month as Stripe settles it."""
-    try:
-        specs = [{"name": l["name"], "interval": l["interval"]} for l in scenario["lanes"]]
-        handles = gateway.create_run_clocks(run_id, specs, session=session)
-        if session:
-            store.remember_customers(session, [h.customer_id for h in handles])
-
-        def record(month: int) -> None:
-            for index, handle in enumerate(handles):
-                reading = gateway.read_run_lane(handle.customer_id)
-                result = month_result(reading.invoices, reading.subscription_status, month_start(month), month_start(month + 1))
-                store.save_month(run_id, index, month, result)
-
-        record(0)
-        target = month_start(0)
-        for month in range(1, MONTHS):
-            # Stripe charges a renewal about an hour after creating it: stop one hour past midnight.
-            target = month_start(month) + HOUR
-            recovering = []
-            for spec, handle in zip(scenario["lanes"], handles):
-                if any(e["month"] == month and e["type"] in DECLINE_EVENTS for e in spec["events"]):
-                    gateway.apply_card_fail(handle.customer_id)
-                if any(e["month"] == month and e["type"] == "recover" for e in spec["events"]):
-                    recovering.append(handle)
-            for handle in handles:
-                gateway.advance_run_clock(handle.clock_id, target)
-            wait_until_ready(gateway, handles, sleep)
-            # The first attempt has failed. Give the customer a good card, then move past Stripe's own retry time.
-            for handle in recovering:
-                retry_at = gateway.next_retry_at(handle.customer_id)
-                gateway.apply_good_card(handle.customer_id)
-                gateway.advance_run_clock(handle.clock_id, retry_at + HOUR)
-            wait_until_ready(gateway, recovering, sleep)
-            record(month)
-            # Leaving lands after that month's renewal is charged, so only later months are cancelled.
-            for spec, handle in zip(scenario["lanes"], handles):
-                if any(e["month"] == month and e["type"] == "leave" for e in spec["events"]):
-                    gateway.cancel_subscription(handle.subscription_id)
-        store.finish(run_id, "done", target)
-    except Exception as exc:  # noqa: BLE001 - any failure must end the run, never leave it "running"
-        store.finish(run_id, "failed", None, str(exc))
 
 
 def play_first_year(gateway, store: RunStore, run_id: str, scenario: dict, first, sleep=time.sleep) -> None:

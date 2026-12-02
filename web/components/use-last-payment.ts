@@ -16,6 +16,6 @@ export function useLastPayment() {
     const last = parseLastPayment(raw);
     // A payment belongs to the app it was made in; never show it on another one.
     if (!last || typeof document === "undefined") return last;
-    return last.app === (sessionFromCookie(document.cookie) ?? "") ? last : null;
+    return last.app === sessionFromCookie(document.cookie) ? last : null;
   }, [raw]);
 }

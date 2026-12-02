@@ -9,10 +9,6 @@ sources:
         columns:
           - name: txn_id
             data_tests: [unique, not_null]
-      - name: raw_payouts
-        columns:
-          - name: payout_id
-            data_tests: [unique, not_null]
       - name: raw_subscriptions
         columns:
           - name: subscription_id

@@ -192,9 +192,18 @@ Build:
 - Update `CLAUDE.md` and `README.md` so they no longer describe SafePlate, and remove tests that only covered SafePlate.
 
 Done when:
-- [ ] `grep -ri safeplate api web scripts` finds nothing outside git history.
-- [ ] `make test`, the dbt tests and the web tests pass.
-- [ ] The full flow still works in a fresh browser: create an app, pay, build a year, play it, visit every page.
+- [x] `git grep -i safeplate -- api web scripts` finds nothing.
+- [x] `make test`, the dbt tests and the web tests pass.
+- [x] The full flow still works in a fresh browser: create an app, pay, build a year, play it, visit every page.
+
+Notes from the build:
+- Built with TDD. Rules tested only through the old cookie-less path were first moved onto a paying visitor and passed against the old code.
+- Every API route needs a session except `/health`, the Stripe webhook and `/admin/cleanup`. A payment can only be read by its own visitor, and a checkout no visitor started is no longer saved.
+- Payouts, refunds and disputes are gone as well: only SafePlate's ledger ever had them. Where the money goes shows charges, fees and what is still in the balance.
+- `scripts/`, `make seed` and `SEED_STRIPE_API_KEY` are gone. The API no longer reads Stripe at startup; after a host restart, "Refresh from Stripe" rebuilds a visitor's year.
+- Connecting to an older database deletes the rows no visitor owns and the payout tables.
+- `make test`: 267 Python and 122 web tests; web lint and build pass. Browser: the whole suite, 46 of 46 in 20.9 minutes, against the new code on spare ports with a copy of the local database. The ten customer year took 317 seconds.
+- For V8: the hosted API key no longer needs Payouts.
 
 ## Slice V8 (day 10): Polish, deploy, demo
 

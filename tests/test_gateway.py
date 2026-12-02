@@ -195,13 +195,12 @@ def price(price_id, amount, interval, active=True):
     }
 
 
-def test_plans_are_the_active_recurring_prices_of_the_oldest_safeplate_product():
+def test_plans_are_the_active_recurring_prices_of_the_visitors_oldest_product():
+    mine = {"session": "mm_" + "a" * 22}
     products = [
-        {"id": "prod_dup", "active": True, "name": "SafePlate Pro", "metadata": {"app": "safeplate"},
-         "description": None},
+        {"id": "prod_dup", "active": True, "name": "TaskTide", "metadata": mine, "description": None},
         {"id": "prod_other", "active": True, "name": "Other thing", "metadata": {}, "description": None},
-        {"id": "prod_old", "active": True, "name": "SafePlate Pro", "metadata": {"app": "safeplate"},
-         "description": "Allergen classifier for restaurant menus."},
+        {"id": "prod_old", "active": True, "name": "TaskTide", "metadata": mine, "description": "Tasks, in tide."},
     ]
     prices = {
         "prod_old": [
@@ -214,11 +213,11 @@ def test_plans_are_the_active_recurring_prices_of_the_oldest_safeplate_product()
     }
     gateway = StripeGateway(client=StubCatalogClient(products, prices))
 
-    catalog = gateway.list_plans()
+    catalog = gateway.list_plans("mm_" + "a" * 22)
 
     assert catalog == PlanCatalog(
-        product_name="SafePlate Pro",
-        product_description="Allergen classifier for restaurant menus.",
+        product_name="TaskTide",
+        product_description="Tasks, in tide.",
         plans=[
             Plan("price_year_9000", "year", 9000, "usd"),
             Plan("price_month_900", "month", 900, "usd"),

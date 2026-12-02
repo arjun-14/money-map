@@ -2,27 +2,17 @@ import { describe, expect, it } from "vitest";
 
 import { flowAddsUp, flowRows, headline, monthLabel, pageOf, sankeyBands, shortDate, type Flow } from "./flow";
 
-// The same November the API tests use: ten $9 charges, a refund, a dispute, and one payout.
+// The same November the API tests use: ten $9 charges and Stripe's fee on each.
 const november: Flow = {
   month: "2026-11",
   currency: "usd",
   charged: 9000,
-  fees: -2060,
-  refunds: -900,
-  disputes: -900,
-  net: 5140,
-  paid_out: 5008,
-  on_the_way: 132,
-  counts: { charges: 10, fees: 11, refunds: 1, disputes: 1, payouts: 1 },
-  payouts: [{ id: "po_1", amount: 5008, arrival_date: 1796169600, status: "paid" }],
+  fees: -560,
+  net: 8440,
+  counts: { charges: 10, fees: 10 },
 };
 
-const quiet: Flow = {
-  ...november,
-  charged: 0, fees: 0, refunds: 0, disputes: 0, net: 0, paid_out: 0, on_the_way: 0,
-  counts: { charges: 0, fees: 0, refunds: 0, disputes: 0, payouts: 0 },
-  payouts: [],
-};
+const quiet: Flow = { ...november, charged: 0, fees: 0, net: 0, counts: { charges: 0, fees: 0 } };
 
 describe("labels", () => {
   it("names a month in words", () => {
@@ -30,32 +20,24 @@ describe("labels", () => {
     expect(monthLabel("2027-01")).toBe("January 2027");
   });
 
-  it("writes a payout date in UTC, so it never shifts with the viewer's time zone", () => {
+  it("writes a date in UTC, so it never shifts with the viewer's time zone", () => {
     expect(shortDate(1796169600)).toBe("Dec 2");
   });
 });
 
 describe("the numbers add up", () => {
-  it("accepts a flow whose steps sum to net and whose payout plus remainder sum to net", () => {
+  it("accepts a flow whose charges less fees make net", () => {
     expect(flowAddsUp(november)).toBe(true);
   });
 
   it("rejects a flow that is off by a single cent", () => {
-    expect(flowAddsUp({ ...november, net: 5141 })).toBe(false);
-    expect(flowAddsUp({ ...november, on_the_way: 131 })).toBe(false);
+    expect(flowAddsUp({ ...november, net: 8441 })).toBe(false);
   });
 });
 
 describe("headline", () => {
-  it("says how much reached the bank when a payout happened", () => {
-    expect(headline(november)).toEqual({ lead: "$90.00 charged.", rest: "$50.08 reached your bank." });
-  });
-
-  it("says what you keep when nothing has been paid out yet", () => {
-    expect(headline({ ...november, paid_out: 0, on_the_way: 5140, payouts: [] })).toEqual({
-      lead: "$90.00 charged.",
-      rest: "You keep $51.40, not in your bank yet.",
-    });
+  it("says what was charged and what you keep", () => {
+    expect(headline(november)).toEqual({ lead: "$90.00 charged.", rest: "You keep $84.40, not in your bank yet." });
   });
 
   it("is calm about an empty month", () => {
@@ -64,36 +46,33 @@ describe("headline", () => {
 });
 
 describe("rows", () => {
-  it("lists every step that has something in it, in the order money moves", () => {
-    expect(flowRows(november).map((r) => r.id)).toEqual(["charges", "fees", "refunds", "disputes", "payouts", "balance"]);
-  });
-
-  it("leaves out refunds and disputes when there were none, and the payout when there was none", () => {
-    const rows = flowRows({ ...november, refunds: 0, disputes: 0, paid_out: 0, on_the_way: 5140, counts: { charges: 10, fees: 10, refunds: 0, disputes: 0, payouts: 0 }, payouts: [] });
-    expect(rows.map((r) => r.id)).toEqual(["charges", "fees", "balance"]);
-  });
-
-  it("keeps the signs: money in is positive, fees refunds and disputes are negative", () => {
-    const amounts = Object.fromEntries(flowRows(november).map((r) => [r.id, r.amount]));
-    expect(amounts).toEqual({ charges: 9000, fees: -2060, refunds: -900, disputes: -900, payouts: 5008, balance: 132 });
+  it("lists charges, Stripe's fees and what is still in the balance, with money in positive and fees negative", () => {
+    expect(flowRows(november).map((r) => [r.id, r.amount, r.viewable])).toEqual([
+      ["charges", 9000, true],
+      ["fees", -560, true],
+      ["balance", 8440, false],
+    ]);
   });
 
   it("explains each step in plain words", () => {
-    const detail = Object.fromEntries(flowRows(november).map((r) => [r.id, r.detail]));
-    expect(detail.charges).toBe("10 payments");
-    expect(detail.refunds).toBe("1 refund · Stripe kept its original fee");
-    expect(detail.disputes).toBe("1 dispute · the customer's bank took the money back, and Stripe charged a dispute fee");
-    expect(detail.payouts).toBe("Arrived Dec 2");
+    expect(flowRows(november).map((r) => r.detail)).toEqual([
+      "10 payments",
+      "2.9% + 30¢ on each payment",
+      "Not in a payout yet. Stripe holds new charges for a couple of days first.",
+    ]);
   });
 
-  it("only lets you click into steps that have transactions behind them", () => {
-    const viewable = Object.fromEntries(flowRows(november).map((r) => [r.id, r.viewable]));
-    expect(viewable).toEqual({ charges: true, fees: true, refunds: true, disputes: true, payouts: true, balance: false });
+  it("shows no balance row when nothing is left", () => {
+    expect(flowRows(quiet).map((r) => r.id)).toEqual(["charges", "fees"]);
   });
 });
 
 describe("sankey bands", () => {
   const H = 252;
+
+  it("splits the charged money into what you keep and the fees", () => {
+    expect(sankeyBands(november, H, 8).map((b) => b.id)).toEqual(["keep", "fees"]);
+  });
 
   it("fills the full height, so the left bar and the right bars line up", () => {
     const bands = sankeyBands(november, H, 8);
@@ -109,17 +88,15 @@ describe("sankey bands", () => {
 
   it("gives each part a share of the height in proportion to its money", () => {
     const keep = sankeyBands(november, H, 8).find((b) => b.id === "keep")!;
-    expect(keep.h / H).toBeCloseTo(5140 / 9000, 2);
+    expect(keep.h / H).toBeCloseTo(8440 / 9000, 2);
   });
 
-  it("never draws a part thinner than the minimum, so a tiny refund stays visible", () => {
-    const tiny = { ...november, charged: 100000, net: 96140, fees: -2060, refunds: -900, disputes: -900 };
-    const refunds = sankeyBands(tiny, H, 8).find((b) => b.id === "refunds")!;
-    expect(refunds.h).toBeGreaterThanOrEqual(8);
+  it("never draws a part thinner than the minimum, so a tiny fee stays visible", () => {
+    const tiny = { ...november, charged: 100000, net: 99440 };
+    expect(sankeyBands(tiny, H, 8).find((b) => b.id === "fees")!.h).toBeGreaterThanOrEqual(8);
   });
 
-  it("draws nothing for a part that is zero, and nothing at all for an empty month", () => {
-    expect(sankeyBands({ ...november, refunds: 0, disputes: 0 }, H, 8).map((b) => b.id)).toEqual(["keep", "fees"]);
+  it("draws nothing at all for an empty month", () => {
     expect(sankeyBands(quiet, H, 8)).toEqual([]);
   });
 });

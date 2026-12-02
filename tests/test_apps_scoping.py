@@ -34,23 +34,14 @@ def test_a_visitor_can_subscribe_to_their_own_plan(client, stripe_fake):
     assert checkout["session"] == A
 
 
-def test_a_visitor_cannot_start_checkout_for_safeplate_or_for_someone_elses_price(client, stripe_fake):
+def test_a_visitor_cannot_start_checkout_for_a_made_up_price_or_someone_elses(client, stripe_fake):
     create(client, A, name="TaskTide")
     create(client, B, name="Lumen")
 
-    safeplate = as_visitor(client, A, "post", "/checkout", json={"price_id": "price_month_900"})
+    made_up = as_visitor(client, A, "post", "/checkout", json={"price_id": "price_month_900"})
     others = as_visitor(client, A, "post", "/checkout", json={"price_id": price_of(client, B, "month")})
 
-    assert safeplate.status_code == others.status_code == 400
-    assert stripe_fake.checkouts == []
-
-
-def test_safeplate_refuses_a_visitors_price(client, stripe_fake):
-    create(client, A, name="TaskTide")
-
-    response = as_visitor(client, None, "post", "/checkout", json={"price_id": price_of(client, A, "month")})
-
-    assert response.status_code == 400
+    assert made_up.status_code == others.status_code == 400
     assert stripe_fake.checkouts == []
 
 
@@ -80,8 +71,6 @@ def test_one_visitor_never_sees_anothers_run(client, stripe_fake):
     assert as_visitor(client, A, "get", "/time-machine/runs/latest").json()["run_id"] == run_id
     assert as_visitor(client, B, "get", f"/time-machine/runs/{run_id}").status_code == 404
     assert as_visitor(client, B, "get", "/time-machine/runs/latest").status_code == 404
-    assert as_visitor(client, None, "get", "/time-machine/runs/latest").status_code == 404
-    assert as_visitor(client, None, "get", f"/time-machine/runs/{run_id}").status_code == 404
 
 
 def test_a_year_running_for_one_visitor_does_not_block_another(db_path, stripe_fake):

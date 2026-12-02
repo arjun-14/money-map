@@ -135,13 +135,3 @@ def test_after_two_years_metrics_and_the_playground_show_only_the_second(api, st
     assert metrics["customers"] == 2
     assert sum(m["charged"] for m in metrics["months"]) == 12 * 900 + 7 * 900  # Bravo joins in period 5
     assert [c["name"] for c in customers] == ["Bravo", "Priya"]
-
-
-def test_safeplate_never_picks_up_an_older_years_charges(api, stripe_fake):
-    two_years(api, stripe_fake)
-    one_charge_each(stripe_fake, alpha=customer_of(stripe_fake, "Alpha"), nobodys="cus_safeplate")
-
-    assert as_visitor(api, None, "post", "/ingest").status_code == 200
-
-    rows = as_visitor(api, None, "get", "/flow/transactions", params={"month": "2026-11", "step": "charges"}).json()["rows"]
-    assert [r["txn_id"] for r in rows] == ["txn_nobodys"]

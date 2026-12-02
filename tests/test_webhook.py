@@ -1,8 +1,9 @@
 from dataclasses import replace
 
+import pytest
 
 from api.gateway import PaymentDetails
-from tests.conftest import completed_event, deliver, sign
+from tests.conftest import VISITOR, completed_event, deliver, sign
 
 FIRST_PAYMENT = PaymentDetails(
     session_id="cs_test_1",
@@ -18,7 +19,15 @@ FIRST_PAYMENT = PaymentDetails(
     net=844,
     paid_at=1795996800,  # 2026-11-29 00:00:00 UTC
     available_on=1796083200,  # 2026-11-30 00:00:00 UTC
+    session=VISITOR,
 )
+
+
+@pytest.fixture
+def client(client):
+    """The paying visitor's browser."""
+    client.cookies.set("mm_session", VISITOR)
+    return client
 
 
 def test_completed_checkout_makes_payment_readable(client, stripe_fake):
@@ -69,3 +78,13 @@ def test_event_types_we_do_not_handle_are_acknowledged_and_ignored(client):
 
     assert response.status_code == 200
     assert client.get("/payments/by-session/cs_test_1").status_code == 404
+
+
+def test_a_checkout_that_no_visitor_started_is_acknowledged_and_saves_nothing(client, stripe_fake):
+    stripe_fake.payments["cs_test_1"] = replace(FIRST_PAYMENT, session=None)  # say, made in the Stripe Dashboard
+    body = completed_event("evt_1", "cs_test_1")
+
+    assert deliver(client, body).status_code == 200
+    assert deliver(client, body).json() == {"received": True, "duplicate": True}
+
+    assert client.app.state.con.execute("SELECT count(*) FROM payments").fetchone() == (0,)

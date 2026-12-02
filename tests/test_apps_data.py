@@ -5,17 +5,6 @@ from tests.test_apps import A, B, create
 from tests.test_apps_scoping import as_visitor, first_year, pay_first_dollar
 
 
-def year(*cancels):
-    """SafePlate's three customers; `cancels` are the months in which each cancels (None for never)."""
-    names = ("Priya", "Marco", "Lena")
-    intervals = ("month", "year", "month")
-    lanes = []
-    for name, interval, month in zip(names, intervals, cancels or (None, None, None)):
-        events = [{"month": month, "type": "leave"}] if month else []
-        lanes.append({"name": name, "interval": interval, "events": events})
-    return {"lanes": lanes}
-
-
 def my_year(cancel=None):
     """A visitor's year: their first customer, who may cancel in month `cancel`."""
     return first_year(*([{"month": cancel, "type": "leave"}] if cancel else []))
@@ -54,67 +43,37 @@ def test_each_visitors_metrics_are_built_from_their_own_year(client, stripe_fake
     assert cancelled(client, B) == 0
 
 
-def test_a_visitors_year_never_reaches_safeplate_and_safeplates_never_reaches_them(client, stripe_fake):
-    create(client, A, name="TaskTide")
-    pay_and_play(client, stripe_fake, A, cancel=3)
-    assert metrics(client, None) == {"currency": "usd", "customers": 0, "months": []}
-
-    play_and_ingest(client, None, year())
-    assert cancelled(client, None) == 0
-    assert cancelled(client, A) == 1  # still theirs, untouched by SafePlate's ingest
-
-
 def test_the_playground_lists_only_your_own_customers(client, stripe_fake):
     create(client, A, name="TaskTide")
     create(client, B, name="Lumen")
     pay_and_play(client, stripe_fake, A)
     assert as_visitor(client, B, "get", "/playground").json()["customers"] == []
-    assert as_visitor(client, None, "get", "/playground").json()["customers"] == []
     assert len(as_visitor(client, A, "get", "/playground").json()["customers"]) == 1
 
 
 # Where the money goes: Stripe has one ledger, so each balance transaction is claimed by its customer
 
-def test_a_visitors_charges_appear_in_their_flow_and_not_in_safeplates(client, stripe_fake):
+def test_each_visitors_charges_appear_only_in_their_own_flow(client, stripe_fake):
     create(client, A, name="TaskTide")
-    visitor_customer = pay_first_dollar(client, stripe_fake, A)
-    assert as_visitor(client, A, "post", "/time-machine/runs", json=my_year()).status_code == 200
+    create(client, B, name="Lumen")
+    mine = pay_first_dollar(client, stripe_fake, A)
+    theirs = pay_first_dollar(client, stripe_fake, B)
     stripe_fake.balance_txns = [charge(1), charge(2)]
-    stripe_fake.txn_customers = {"txn_charge_1": visitor_customer}  # charge 2 is SafePlate's
+    stripe_fake.txn_customers = {"txn_charge_1": mine, "txn_charge_2": theirs}
+    for session in (A, B):
+        play_and_ingest(client, session, my_year())
 
-    as_visitor(client, A, "post", "/ingest")
-    as_visitor(client, None, "post", "/ingest")
-
-    mine = as_visitor(client, A, "get", "/flow", params={"month": "2026-11"}).json()
-    safeplate = as_visitor(client, None, "get", "/flow", params={"month": "2026-11"}).json()
-    assert mine["charged"] == 900 and mine["counts"]["charges"] == 1
-    assert safeplate["charged"] == 900 and safeplate["counts"]["charges"] == 1
+    for session, txn in ((A, "txn_charge_1"), (B, "txn_charge_2")):
+        rows = as_visitor(client, session, "get", "/flow/transactions", params={"month": "2026-11", "step": "charges"})
+        assert [r["txn_id"] for r in rows.json()["rows"]] == [txn]
     assert as_visitor(client, A, "get", "/flow/months").json() == {"months": ["2026-11"]}
 
 
-def test_a_visitor_has_no_payouts_because_stripe_pays_out_the_whole_account(client, stripe_fake):
-    from tests.flow_data import november
-
-    create(client, A, name="TaskTide")
-    customer = pay_first_dollar(client, stripe_fake, A)
-    as_visitor(client, A, "post", "/time-machine/runs", json=my_year())
-    stripe_fake.balance_txns, stripe_fake.payouts = november()
-    stripe_fake.txn_customers = {t.txn_id: customer for t in stripe_fake.balance_txns if t.category == "charge"}
-
-    as_visitor(client, A, "post", "/ingest")
-
-    mine = as_visitor(client, A, "get", "/flow", params={"month": "2026-11"}).json()
-    assert mine["paid_out"] == 0 and mine["payouts"] == []
-    assert mine["on_the_way"] == mine["net"] > 0
-
-
 def test_playing_a_year_refreshes_the_ledger_with_no_manual_refresh(client, stripe_fake):
-    from tests.flow_data import november
-
     create(client, A, name="TaskTide")
     customer = pay_first_dollar(client, stripe_fake, A)
-    stripe_fake.balance_txns, stripe_fake.payouts = november()
-    stripe_fake.txn_customers = {t.txn_id: customer for t in stripe_fake.balance_txns if t.category == "charge"}
+    stripe_fake.balance_txns = [charge(1)]
+    stripe_fake.txn_customers = {"txn_charge_1": customer}
 
     assert as_visitor(client, A, "post", "/time-machine/runs", json=my_year()).status_code == 200  # no /ingest call
 

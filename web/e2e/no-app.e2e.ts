@@ -14,7 +14,6 @@ test("the landing page has exactly one action, Create your app, for a new visito
     const screen = page.locator("body > div"); // leaves out Next's dev tools button
     await expect(screen.getByRole("link")).toHaveCount(1);
     await expect(screen.getByRole("button")).toHaveAccessibleName("Toggle light and dark mode"); // the only other control
-    await expect(page.locator("body")).not.toContainText("SafePlate");
   };
 
   await oneAction();
@@ -51,7 +50,6 @@ test("there is no Upgrades page, in the sidebar or at its old address", async ({
 async function expectCreateFirst(page: Page) {
   await expect(page.getByRole("heading", { name: "Create your app first" })).toBeVisible();
   await expect(page.getByRole("main").getByRole("link", { name: "Create your app", exact: true })).toHaveAttribute("href", "/create");
-  await expect(page.locator("body")).not.toContainText("SafePlate");
 }
 
 test("without an app, Your first dollar asks you to create one first", async ({ page }) => {
@@ -100,18 +98,10 @@ test("after an app is deleted, Your first dollar says so and asks for a new one"
 });
 
 for (const path of ["/metrics", "/time-machine"]) {
-  test(`after an app is deleted, ${path} says so, and nothing from the demo shows up`, async ({ page, baseURL }) => {
+  test(`after an app is deleted, ${path} says so and asks for a new one`, async ({ page, baseURL }) => {
     await holdCookieOfDeletedApp(page, baseURL!);
-    const shown: string[] = []; // every text that was ever on screen, however briefly
-    await page.exposeFunction("sawText", (text: string) => shown.push(text));
-    await page.addInitScript(() => {
-      new MutationObserver(() => (window as unknown as { sawText: (t: string) => void }).sawText(document.body?.innerText ?? ""))
-        .observe(document, { subtree: true, childList: true, characterData: true });
-    });
     await page.goto(path);
 
     await expectExpired(page);
-    await page.waitForLoadState("networkidle");
-    expect(shown.filter((t) => t.includes("SafePlate"))).toEqual([]);
   });
 }

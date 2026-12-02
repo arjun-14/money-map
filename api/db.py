@@ -1,5 +1,7 @@
 import duckdb
 
+from api.cleanup import MART_TABLES, RAW_TABLES
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS stripe_events (
     event_id VARCHAR PRIMARY KEY,
@@ -35,7 +37,7 @@ def connect(path: str) -> duckdb.DuckDBPyConnection:
     con.execute("DROP TABLE IF EXISTS upgrades")
     # Databases created before the interval column existed (local dev) keep working.
     con.execute("ALTER TABLE payments ADD COLUMN IF NOT EXISTS interval VARCHAR")
-    # NULL means the SafePlate demo; a visitor's rows carry their session id.
+    # Whose rows these are: the visitor's session id.
     con.execute("ALTER TABLE runs ADD COLUMN IF NOT EXISTS session VARCHAR")
     # Set on a visitor's year: it continues that first customer, so paying again leaves it behind.
     con.execute("ALTER TABLE runs ADD COLUMN IF NOT EXISTS first_customer_id VARCHAR")
@@ -44,10 +46,28 @@ def connect(path: str) -> duckdb.DuckDBPyConnection:
     con.execute("ALTER TABLE visitor_customers ADD COLUMN IF NOT EXISTS run_id VARCHAR")
     for column in ("customer_id", "subscription_id"):
         con.execute(f"ALTER TABLE payments ADD COLUMN IF NOT EXISTS {column} VARCHAR")
-    # The raw copies carry whose they are: '' is SafePlate, anything else is a visitor's session id.
-    for table in ("raw_balance_transactions", "raw_payouts", "raw_subscriptions", "raw_invoices", "raw_invoice_lines"):
+    # The raw copies carry whose they are.
+    for table in RAW_TABLES:
         con.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS session VARCHAR DEFAULT ''")
+    _remove_what_no_visitor_owns(con)
     return con
+
+
+def _remove_what_no_visitor_owns(con) -> None:
+    """Older databases also held a built-in demo, whose rows name no session, and tables for bank payouts.
+    No screen reads either, and dbt's tests would still run over the rows."""
+    for table in ("run_months", "run_lanes"):  # these know their run, not their visitor
+        con.execute(f"DELETE FROM {table} WHERE run_id IN (SELECT run_id FROM runs WHERE coalesce(session, '') = '')")
+    built = {
+        name for (name,) in con.execute(
+            "SELECT table_name FROM information_schema.columns WHERE column_name = 'session'"
+        ).fetchall()
+    }
+    for table in ("payments", "runs", *RAW_TABLES, *(t for t in MART_TABLES if t in built)):
+        con.execute(f"DELETE FROM {table} WHERE coalesce(session, '') = ''")
+    con.execute("DROP VIEW IF EXISTS stg_payouts")
+    for table in ("fct_flow_payouts", "raw_payouts"):
+        con.execute(f"DROP TABLE IF EXISTS {table}")
 
 RUN_SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
@@ -106,7 +126,7 @@ CREATE TABLE IF NOT EXISTS copied_years (
 );
 """
 
-# Copies of Stripe's balance transactions and payouts. dbt models read these; Stripe stays the source of truth.
+# Copies of Stripe's objects. dbt models read these; Stripe stays the source of truth.
 RAW_SCHEMA = """
 CREATE TABLE IF NOT EXISTS raw_balance_transactions (
     txn_id VARCHAR PRIMARY KEY,
@@ -120,15 +140,6 @@ CREATE TABLE IF NOT EXISTS raw_balance_transactions (
     available_on BIGINT,
     description VARCHAR,
     source_id VARCHAR
-);
-
-CREATE TABLE IF NOT EXISTS raw_payouts (
-    payout_id VARCHAR PRIMARY KEY,
-    amount BIGINT NOT NULL,
-    currency VARCHAR NOT NULL,
-    created BIGINT NOT NULL,
-    arrival_date BIGINT NOT NULL,
-    status VARCHAR NOT NULL
 );
 
 -- The latest time machine run's subscriptions and invoices, copied from Stripe (sandbox clock, integer cents).

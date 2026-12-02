@@ -88,7 +88,7 @@ export function PlaygroundView() {
   const yearly = year ?? defaultYearly(month);
   const liveMonth = live.find((p) => p.interval === "month")?.amount;
   const liveYear = live.find((p) => p.interval === "year")?.amount;
-  // "Restore" goes back to the prices the app began with: $9 and $90 for SafePlate, the visitor's own for their app.
+  // "Restore" goes back to the prices the app began with.
   const atOriginal = !app.ready || liveMonth === app.original.month && (liveYear === (app.original.year ?? app.original.month * 10));
 
   const change = useCallback(async (path: string, body?: object) => {
@@ -159,7 +159,7 @@ export function PlaygroundView() {
           <section className="flex flex-col gap-[18px] rounded-card border border-border bg-card p-7">
             <div className="flex flex-wrap items-baseline justify-between gap-3">
               <label htmlFor="monthly" className="font-bold">
-                Monthly price for {app.brand === "SafePlate" ? "SafePlate Pro" : app.brand}
+                Monthly price for {app.brand}
               </label>
               <span className="font-mono text-[28px] text-accent-text" data-testid="monthly-label">${month}</span>
             </div>

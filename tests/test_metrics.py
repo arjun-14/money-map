@@ -2,39 +2,36 @@ import dataclasses
 
 import pytest
 
-from api.db import connect
-from api.flow import ModelsFailed, build_models
-from api.ingest import ingest
+from api.flow import ModelsFailed
 from api.gateway import RunMetrics
-from tests.conftest import stripe_fee
+from tests.conftest import lane, stripe_fee
 
 # Priya pays monthly; her card fails in March, then recovers. Marco pays yearly.
 # Lena pays monthly; her card declines in May, so Stripe cancels her after its retries.
 YEAR = {
     "lanes": [
-        {"name": "Priya", "interval": "month", "events": [{"month": 3, "type": "recover"}]},
-        {"name": "Marco", "interval": "year", "events": []},
-        {"name": "Lena", "interval": "month", "events": [{"month": 5, "type": "fail"}]},
+        lane("Priya", "month", [{"month": 3, "type": "recover"}]),
+        lane("Marco", "year"),
+        lane("Lena", "month", [{"month": 5, "type": "fail"}]),
     ]
 }
 
 
 @pytest.fixture
-def played(client):
-    assert client.post("/time-machine/runs", json=YEAR).status_code == 200
-    assert client.post("/ingest").status_code == 200
-    months = client.get("/metrics").json()["months"]
-    return client, {m["month"]: m for m in months}
+def played(visitor):
+    assert visitor.post("/time-machine/runs", json=YEAR).status_code == 200
+    months = visitor.get("/metrics").json()["months"]
+    return visitor, {m["month"]: m for m in months}
 
 
-def test_before_a_year_is_played_there_are_no_metrics(client):
-    assert client.get("/metrics").json() == {"currency": "usd", "customers": 0, "months": []}
+def test_before_a_year_is_played_there_are_no_metrics(visitor):
+    assert visitor.get("/metrics").json() == {"currency": "usd", "customers": 0, "months": []}
 
 
-def test_after_ingesting_with_no_run_there_are_still_no_months(client):
-    client.post("/ingest")
+def test_after_ingesting_with_no_run_there_are_still_no_months(visitor):
+    visitor.post("/ingest")
 
-    assert client.get("/metrics").json()["months"] == []
+    assert visitor.get("/metrics").json()["months"] == []
 
 
 def test_the_year_runs_from_december_2026_to_november_2027(played):
@@ -141,44 +138,27 @@ def test_playing_again_replaces_the_numbers_instead_of_adding_to_them(played):
     assert {m["month"]: m for m in client.get("/metrics").json()["months"]} == before
 
 
-@pytest.fixture
-def ingested(db_path, stripe_fake):
-    """A played year copied into DuckDB, not yet modelled. Tests tamper with the fake's read, then build."""
-    from api.runs import RunStore
-    from api.runs import play_year
-
-    con = connect(db_path)
-    play_year(stripe_fake, RunStore(con), "r1", YEAR)
-    return con, db_path, stripe_fake
+def tamper(stripe_fake, change):
+    """Stripe's answer for the year's clocks, altered before it is copied."""
+    real = stripe_fake.read_clock_metrics
+    stripe_fake.read_clock_metrics = lambda clock_ids: change(real(clock_ids))
 
 
-def test_two_live_subscriptions_for_one_customer_stop_the_build(ingested):
-    con, db_path, stripe = ingested
-    real = stripe.read_run_metrics()
-    twin = dataclasses.replace(real.subscriptions[0], subscription_id="sub_twin")
-    stripe.read_run_metrics = lambda run_id=None: RunMetrics([*real.subscriptions, twin], real.invoices, real.lines)
-    ingest(stripe, con)
-    con.close()
+def test_two_live_subscriptions_for_one_customer_stop_the_build(played, stripe_fake):
+    client, _ = played
+    tamper(stripe_fake, lambda m: RunMetrics(
+        [*m.subscriptions, dataclasses.replace(m.subscriptions[0], subscription_id="sub_twin")], m.invoices, m.lines,
+    ))
 
     with pytest.raises(ModelsFailed, match="one_active_subscription_per_customer"):
-        build_models(db_path)
+        client.post("/ingest")
 
 
-def test_an_invoice_whose_lines_do_not_add_up_stops_the_build(ingested):
-    con, db_path, stripe = ingested
-    real = stripe.read_run_metrics()
-    short = dataclasses.replace(real.lines[0], amount=real.lines[0].amount - 1)
-    stripe.read_run_metrics = lambda run_id=None: RunMetrics(real.subscriptions, real.invoices, [short, *real.lines[1:]])
-    ingest(stripe, con)
-    con.close()
+def test_an_invoice_whose_lines_do_not_add_up_stops_the_build(played, stripe_fake):
+    client, _ = played
+    tamper(stripe_fake, lambda m: RunMetrics(
+        m.subscriptions, m.invoices, [dataclasses.replace(m.lines[0], amount=m.lines[0].amount - 1), *m.lines[1:]],
+    ))
 
     with pytest.raises(ModelsFailed, match="invoice_total_equals_line_total"):
-        build_models(db_path)
-
-
-def test_the_models_pass_their_own_tests_on_a_real_looking_year(ingested):
-    con, db_path, stripe = ingested
-    ingest(stripe, con)
-    con.close()
-
-    build_models(db_path)  # raises ModelsFailed if any dbt test fails
+        client.post("/ingest")

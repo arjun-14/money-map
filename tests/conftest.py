@@ -12,7 +12,6 @@ from fastapi.testclient import TestClient
 from api.gateway import (
     BalanceTxn,
     FirstClock,
-    PayoutRecord,
     LaneReading,
     MetricInvoice,
     MetricInvoiceLine,
@@ -21,7 +20,7 @@ from api.gateway import (
     PaymentNotFound,
     Plan,
     PlanCatalog,
-    ProductNotSeeded,
+    NoApp,
     RunInvoice,
     RunLane,
     RunMetrics,
@@ -155,34 +154,18 @@ class FakeStripe:
         self.first_clocks_made = 0
         self.run_customers: dict[str, FakeRunCustomer] = {}
         self.advances: list[tuple[str, int]] = []  # every move of a first customer's clock
-        self.deleted_runs: list[str] = []
         self.balance_txns: list[BalanceTxn] = []
         self.app_catalogs: dict[str, PlanCatalog] = {}
-        self.run_sessions: list[str | None] = []
         self.lane_sessions: list[str] = []  # whose app each added customer was made for
         self.clock_time = 1_800_000_000  # "now" for the app and the fake alike, so tests can move time
         self.app_created: dict[str, int] = {}
         self.app_originals: dict[str, dict] = {}
         self.deleted_sessions: list[str] = []
-        self.payouts: list[PayoutRecord] = []
-        # Yearly listed first on purpose: the API, not Stripe's ordering, decides display order.
-        self.catalog = PlanCatalog(
-            product_name="SafePlate Pro",
-            product_description="Allergen classifier for restaurant menus.",
-            plans=[
-                Plan(price_id="price_year_9000", interval="year", amount=9000, currency="usd"),
-                Plan(price_id="price_month_900", interval="month", amount=900, currency="usd"),
-            ],
-        )
 
-    def list_plans(self, session: str | None = None) -> PlanCatalog:
-        if session is not None:
-            if session not in self.app_catalogs:
-                raise ProductNotSeeded()
-            return self.app_catalogs[session]
-        if self.catalog is None:
-            raise ProductNotSeeded()
-        return self.catalog
+    def list_plans(self, session: str) -> PlanCatalog:
+        if session not in self.app_catalogs:
+            raise NoApp()
+        return self.app_catalogs[session]
 
     def create_app(self, session: str, name: str, month: int, yearly: bool) -> PlanCatalog:
         amounts = [("month", month)] + ([("year", month * 10)] if yearly else [])
@@ -206,36 +189,15 @@ class FakeStripe:
     def original_prices(self, session: str) -> dict:
         return self.app_originals[session]
 
-    def set_prices(self, month: int, year: int, session: str | None = None) -> PlanCatalog:
-        if session is not None:
-            current = self.app_catalogs[session]
-            self.app_catalogs[session] = PlanCatalog(
-                current.product_name, current.product_description,
-                [Plan(f"price_{session}_{i}_{a}", i, a, "usd") for i, a in (("month", month), ("year", year))],
-            )
-            return self.app_catalogs[session]
-        if self.catalog is None:
-            raise ProductNotSeeded()
-        self.catalog = PlanCatalog(
-            self.catalog.product_name, self.catalog.product_description,
-            [Plan(f"price_{i}_{a}", i, a, "usd") for i, a in (("month", month), ("year", year))],
+    def set_prices(self, month: int, year: int, session: str) -> PlanCatalog:
+        current = self.app_catalogs[session]
+        self.app_catalogs[session] = PlanCatalog(
+            current.product_name, current.product_description,
+            [Plan(f"price_{session}_{i}_{a}", i, a, "usd") for i, a in (("month", month), ("year", year))],
         )
-        return self.catalog
+        return self.app_catalogs[session]
 
-    # Scenario runs: one test clock per customer lane.
-    def create_run_clocks(self, run_id: str, lanes: list[dict], session: str | None = None) -> list[RunLane]:
-        self.run_sessions.append(session)
-        self.customer_runs = getattr(self, "customer_runs", {})
-        if session is None:  # "the latest run" is SafePlate's: visitors' runs are always asked for by id
-            self.latest_run = run_id
-        handles = []
-        for lane in lanes:
-            key = f"{session}_{lane['name']}" if session else lane["name"]
-            self.run_customers[f"cus_{key}"] = FakeRunCustomer(lane["name"], lane["interval"], key)
-            self.customer_runs[f"cus_{key}"] = run_id
-            handles.append(RunLane(lane["name"], lane["interval"], f"clock_{key}", f"cus_{key}", f"sub_{key}"))
-        return handles
-
+    # The time machine: one test clock per customer.
     def apply_card_fail(self, customer_id: str, subscription_id: str | None = None) -> None:
         self._set_card(customer_id, subscription_id, declines=True)
 
@@ -254,13 +216,6 @@ class FakeStripe:
     def cancel_subscription(self, subscription_id: str) -> None:
         customer = self.run_customers[subscription_id.replace("sub_", "cus_")]
         customer.status, customer.canceled_at = "canceled", customer.time
-
-    def read_run_metrics(self, run_id: str | None = None) -> RunMetrics:
-        """One run's subscriptions and invoices (the latest when none is named), shaped like the real gateway's."""
-        run_id = run_id or getattr(self, "latest_run", None)
-        return self._metrics_of(
-            [i for i, r in getattr(self, "customer_runs", {}).items() if r == run_id]
-        )
 
     def read_clock_metrics(self, clock_ids: list[str]) -> RunMetrics:
         customers = [
@@ -319,22 +274,10 @@ class FakeStripe:
         subscription_id = None if c.status == "none" else f"sub_{c.key}"
         return LaneReading(invoices=list(c.invoices), subscription_status=c.status, subscription_id=subscription_id)
 
-    def delete_run_clocks(self, run_id: str) -> None:
-        self.deleted_runs.append(run_id)
-
-    def list_balance_transactions(
-        self, only_customers: set[str] | None = None, exclude_customers: set[str] | None = None
-    ) -> list[BalanceTxn]:
-        """The one shared ledger. `txn_customers` says whose charge a transaction is, when it is a customer's."""
+    def list_balance_transactions(self, customers: set[str]) -> list[BalanceTxn]:
+        """The one shared ledger. `txn_customers` says whose charge a transaction is."""
         owner = getattr(self, "txn_customers", {})
-        if only_customers is not None:
-            return [t for t in self.balance_txns if owner.get(t.txn_id) in only_customers]
-        if exclude_customers:
-            return [t for t in self.balance_txns if owner.get(t.txn_id) not in exclude_customers]
-        return list(self.balance_txns)
-
-    def list_payouts(self) -> list[PayoutRecord]:
-        return list(self.payouts)
+        return [t for t in self.balance_txns if owner.get(t.txn_id) in customers]
 
     def create_first_customer(self, session: str, now: int) -> str:
         self.first_clocks_made += 1
@@ -374,9 +317,7 @@ class FakeStripe:
             if clock.clock_id != keep_clock_id and clock.created <= kept.created:
                 del self.first_clocks[clock.clock_id]
 
-    def create_checkout_session(
-        self, price_id: str, success_url: str, cancel_url: str, session: str | None = None, customer: str | None = None
-    ) -> str:
+    def create_checkout_session(self, price_id: str, success_url: str, cancel_url: str, session: str, customer: str) -> str:
         self.checkouts.append(
             {"price_id": price_id, "success_url": success_url, "cancel_url": cancel_url, "session": session,
              "customer": customer}
@@ -433,9 +374,59 @@ def client(db_path, stripe_fake):
     app.state.con.close()
 
 
+VISITOR = "mm_" + "a" * 22
+
+
+def visitor_client(db_path, stripe_fake, **options) -> TestClient:
+    """A browser with a visitor's session cookie. The app's clock is the fake's, so a checkout happens on 1 Dec 2026."""
+    stripe_fake.clock_time = DEC_1_2026
+    options = {"web_url": "http://localhost:3000", "run_executor": lambda job: job(), **options}
+    app = create_app(
+        stripe=stripe_fake, db_path=db_path, webhook_secret=WEBHOOK_SECRET, now=lambda: stripe_fake.clock_time, **options
+    )
+    client = TestClient(app)
+    client.cookies.set("mm_session", VISITOR)
+    return client
+
+
+def create_my_app(client, name: str = "TaskTide", month: int = 900) -> dict:
+    created = client.post("/apps", json={"name": name, "month": month, "yearly": True})
+    assert created.status_code == 200, created.text
+    return {p["interval"]: p["price_id"] for p in created.json()["plans"]}
+
+
+def pay_first_month(client, stripe_fake, prices: dict) -> None:
+    """Priya pays the monthly plan, and the webhook makes them the first customer."""
+    assert client.post("/checkout", json={"price_id": prices["month"]}).status_code == 200
+    stripe_fake.pay("cs_test_1")
+    assert deliver(client, completed_event("evt_1", "cs_test_1")).status_code == 200
+
+
+def lane(name: str, interval: str = "month", events: list[dict] | None = None) -> dict:
+    return {"name": name, "interval": interval, "join_period": 0, "events": events or []}
+
+
 def deliver(client, body: bytes, signature: str | None = None):
     return client.post(
         "/webhooks/stripe",
         content=body,
         headers={"stripe-signature": signature or sign(body), "content-type": "application/json"},
     )
+
+
+@pytest.fixture
+def owner(db_path, stripe_fake):
+    """A visitor who has made their $9 app and paid nothing yet."""
+    client = visitor_client(db_path, stripe_fake)
+    create_my_app(client)
+    yield client
+    client.app.state.con.close()
+
+
+@pytest.fixture
+def visitor(db_path, stripe_fake):
+    """A visitor whose first customer, Priya, has paid for a month."""
+    client = visitor_client(db_path, stripe_fake)
+    pay_first_month(client, stripe_fake, create_my_app(client))
+    yield client
+    client.app.state.con.close()

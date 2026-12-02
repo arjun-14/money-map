@@ -47,8 +47,8 @@ function before(months: MetricsMonth[], index: number): MetricsMonth | null {
   return index > 0 ? months[index - 1] : null;
 }
 
-/** "SafePlate grew 12.8% this month". The first month has nothing to compare with. */
-export function headline(months: MetricsMonth[], index: number, currency: string, app = "SafePlate"): string {
+/** "TaskTide grew 12.8% this month". The first month has nothing to compare with. */
+export function headline(months: MetricsMonth[], index: number, currency: string, app: string): string {
   const now = months[index];
   const prev = before(months, index);
   if (!prev) return `${app} starts with ${formatMoney(now.mrr, currency)} a month`;

@@ -40,7 +40,8 @@ function usePayment(sessionId: string | null): State {
   useEffect(() => {
     if (state.kind === "ready" && state.payment.interval) {
       const { session_id, interval, gross, currency } = state.payment;
-      saveLastPayment({ sessionId: session_id, interval, gross, currency, app: sessionFromCookie(document.cookie) ?? "" });
+      const app = sessionFromCookie(document.cookie);
+      if (app) saveLastPayment({ sessionId: session_id, interval, gross, currency, app });
     }
   }, [state]);
 
@@ -115,7 +116,7 @@ export function PaymentView({ sessionId }: { sessionId: string | null }) {
         <div>
           <div className="text-[13px] font-semibold text-muted-foreground">{app.brand} · first payment</div>
           <h1 className="mt-1.5 text-[32px] font-extrabold tracking-[-0.03em]">
-            {name} just subscribed to {app.brand === "SafePlate" ? "SafePlate Pro" : app.brand}
+            {name} just subscribed to {app.brand}
           </h1>
         </div>
         <span className="rounded-full bg-success-bg px-3 py-1.5 text-[13px] font-semibold text-success">

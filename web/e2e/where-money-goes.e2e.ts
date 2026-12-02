@@ -55,20 +55,12 @@ test("every step matches Stripe's balance transactions to the cent, and each one
   const expected = {
     charges: { amount: stripe.charges, count: stripe.count },
     fees: { amount: -stripe.fees, count: stripe.count },
-    // A plain year has no refunds or disputes, and a visitor's screen has no payouts: those belong to the account.
-    refunds: { amount: 0, count: 0 },
-    disputes: { amount: 0, count: 0 },
-    payouts: { amount: 0, count: 0 },
   };
   const net = stripe.charges - stripe.fees;
 
   // The screen's own numbers.
   for (const [step, want] of Object.entries(expected)) {
     const row = page.locator(`[data-testid="step"][data-step="${step}"]`);
-    if (want.count === 0) {
-      await expect(row).toHaveCount(0); // a step with nothing in it is not shown
-      continue;
-    }
     await expect(row.getByTestId("step-amount")).toHaveText(usd(want.amount));
 
     // Clicking opens the transactions behind it, and they add up to the same amount.
@@ -93,7 +85,8 @@ test("every step matches Stripe's balance transactions to the cent, and each one
   }
 
   await expect(page.getByText("do not add up")).toHaveCount(0); // the screen only warns when its own totals disagree
-  // Nothing is paid out of a visitor's app, so all that was kept is still in the balance.
+  expect(await page.getByTestId("step").evaluateAll((rows) => rows.map((r) => r.getAttribute("data-step")))).toEqual(["charges", "fees", "balance"]);
+  // All that was kept is still in the balance.
   await expect(page.locator('[data-testid="step"][data-step="balance"]').getByTestId("step-amount")).toHaveText(usd(net));
 });
 

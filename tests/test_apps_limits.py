@@ -6,7 +6,6 @@ from fastapi.testclient import TestClient
 from api.main import create_app
 from tests.conftest import WEBHOOK_SECRET
 from tests.test_apps import A, B, create
-from tests.test_apps_data import year
 from tests.test_apps_scoping import as_visitor, first_year, pay_first_dollar
 
 C = "mm_" + "c" * 22
@@ -70,7 +69,6 @@ def test_each_visitor_has_their_own_price_change_allowance(limited):
     assert change(A, 1100).status_code == 200
     assert change(A, 1200).status_code == 429
     assert change(B, 1000).status_code == 200  # B has not used any
-    assert client.post("/prices", json={"month": 1000, "year": 10000}).status_code == 200  # nor has SafePlate
 
 
 def test_a_visitors_price_change_touches_only_their_app(limited):
@@ -83,7 +81,6 @@ def test_a_visitors_price_change_touches_only_their_app(limited):
     prices = lambda s: {p["interval"]: p["amount"] for p in as_visitor(client, s, "get", "/plans").json()["plans"]}
     assert prices(A) == {"month": 1500, "year": 15000}
     assert prices(B) == {"month": 700, "year": 7000}
-    assert prices(None) == {"month": 900, "year": 9000}
 
 
 def test_restore_brings_back_the_prices_the_app_was_created_with(limited):
@@ -97,7 +94,7 @@ def test_restore_brings_back_the_prices_the_app_was_created_with(limited):
     assert {p["interval"]: p["amount"] for p in response.json()["plans"]} == {"month": 1200, "year": 12000}
 
 
-def test_a_visitor_can_only_play_a_few_years_an_hour_but_safeplate_is_unlimited(limited, stripe_fake):
+def test_a_visitor_can_only_play_a_few_years_an_hour(limited, stripe_fake):
     client = limited(runs_per_hour=2)
     create(client, A, name="TaskTide")
     create(client, B, name="Lumen")
@@ -114,7 +111,5 @@ def test_a_visitor_can_only_play_a_few_years_an_hour_but_safeplate_is_unlimited(
     assert third.status_code == 429
     assert len(stripe_fake.advances) == moves  # nothing moved in Stripe for the refused one
     assert new_year(B).status_code == 200
-    for _ in range(4):
-        assert as_visitor(client, None, "post", "/time-machine/runs", json=year()).status_code == 200
     stripe_fake.clock_time += HOUR + 1
     assert as_visitor(client, A, "post", "/time-machine/runs", json=first_year()).status_code == 200

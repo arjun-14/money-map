@@ -1,4 +1,4 @@
-"""StripeGateway.read_run_metrics reads subscriptions and invoices from Stripe's real object shapes."""
+"""StripeGateway.read_clock_metrics reads subscriptions and invoices from Stripe's real object shapes."""
 
 from types import SimpleNamespace
 
@@ -37,14 +37,11 @@ def invoice(inv_id, status, total, paid, attempts, created, lines):
 
 class StubClient:
     def __init__(self):
-        clocks = [
-            clock("clk_old", "Money Map run aaaa Priya", created=100),
-            clock("clk_new_1", "Money Map run bbbb Priya", created=200),
-            clock("clk_new_2", "Money Map run bbbb Marco", created=201),
-            clock("clk_other", "Somebody else's clock", created=300),
-        ]
+        clocks = {
+            "clk_new_1": clock("clk_new_1", "Money Map first mm_x", created=200),
+            "clk_new_2": clock("clk_new_2", "Money Map run bbbb@mm_x Marco", created=201),
+        }
         customers = {
-            "clk_old": [obj({"id": "cus_old", "name": "Old"})],
             "clk_new_1": [obj({"id": "cus_priya", "name": "Priya"})],
             "clk_new_2": [obj({"id": "cus_marco", "name": None})],
         }
@@ -60,7 +57,7 @@ class StubClient:
             "cus_marco": [invoice("in_m1", "paid", 9000, 9000, 1, 1796083200, [9000])],
         }
         self.v1 = SimpleNamespace(
-            test_helpers=SimpleNamespace(test_clocks=SimpleNamespace(list=lambda params=None: paged(clocks))),
+            test_helpers=SimpleNamespace(test_clocks=SimpleNamespace(retrieve=clocks.__getitem__)),
             customers=SimpleNamespace(list=lambda params: paged(customers[params["test_clock"]])),
             subscriptions=SimpleNamespace(list=lambda params: paged(subs[params["customer"]])),
             invoices=SimpleNamespace(list=lambda params: paged(invoices[params["customer"]])),
@@ -77,10 +74,10 @@ class StubClient:
 
 
 def read():
-    return StripeGateway(client=StubClient()).read_run_metrics()
+    return StripeGateway(client=StubClient()).read_clock_metrics(["clk_new_1", "clk_new_2"])
 
 
-def test_only_the_newest_runs_clocks_are_read():
+def test_the_named_clocks_customers_are_read():
     metrics = read()
 
     assert {s.customer_id for s in metrics.subscriptions} == {"cus_priya", "cus_marco"}
@@ -112,10 +109,7 @@ def test_every_invoice_line_is_kept_with_its_invoice():
     assert len(lines) == 3
 
 
-def test_with_no_run_clocks_there_is_nothing_to_read():
-    client = StubClient()
-    client.v1.test_helpers.test_clocks.list = lambda params=None: paged([clock("clk_x", "Not ours", 1)])
-
-    metrics = StripeGateway(client=client).read_run_metrics()
+def test_with_no_clocks_there_is_nothing_to_read():
+    metrics = StripeGateway(client=StubClient()).read_clock_metrics([])
 
     assert (metrics.subscriptions, metrics.invoices, metrics.lines) == ([], [], [])

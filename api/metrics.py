@@ -17,16 +17,15 @@ class MetricsStore:
     def con(self):
         return self._db.cursor()
 
-    def read(self, session: str | None = None) -> dict:
+    def read(self, session: str) -> dict:
         import duckdb
 
-        key = session or ""
         try:
             rows = self.con.execute(
-                f"SELECT {', '.join(COLUMNS)} FROM fct_metrics_monthly WHERE session = ? ORDER BY month", [key]
+                f"SELECT {', '.join(COLUMNS)} FROM fct_metrics_monthly WHERE session = ? ORDER BY month", [session]
             ).fetchall()
             customers = self.con.execute(
-                "SELECT count(*) FROM raw_subscriptions WHERE coalesce(session, '') = ?", [key]
+                "SELECT count(*) FROM raw_subscriptions WHERE session = ?", [session]
             ).fetchone()[0]
         except duckdb.CatalogException:
             rows, customers = [], 0

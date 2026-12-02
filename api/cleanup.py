@@ -7,14 +7,14 @@ SESSION_TABLES = ("payments", "visitor_customers", "first_customers", "copied_ye
 # What dbt built from the raw rows. Deleting the raw rows alone leaves these stale until the next build,
 # so a visitor who replaced their app would still see the old app's money on every screen.
 MART_TABLES = (
-    "fct_flow_payouts", "fct_flow_transactions", "fct_metrics_monthly", "fct_period_flow",
-    "fct_playground_customers", "fct_subscription_months",
+    "fct_flow_transactions", "fct_metrics_monthly", "fct_period_flow", "fct_playground_customers",
+    "fct_subscription_months",
 )
-RAW_TABLES = ("raw_balance_transactions", "raw_payouts", "raw_subscriptions", "raw_invoices", "raw_invoice_lines")
+RAW_TABLES = ("raw_balance_transactions", "raw_subscriptions", "raw_invoices", "raw_invoice_lines")
 
 
 def remove_saved_rows(con, session: str) -> None:
-    """Everything DuckDB saved for one visitor. SafePlate's rows have no session and are never matched."""
+    """Everything DuckDB saved for one visitor."""
     for table in ("run_months", "run_lanes"):  # these know their run, not their visitor
         con.execute(f"DELETE FROM {table} WHERE run_id IN (SELECT run_id FROM runs WHERE session = ?)", [session])
     con.execute("DELETE FROM runs WHERE session = ?", [session])

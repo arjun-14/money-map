@@ -4,14 +4,13 @@ from tests.test_metrics import YEAR
 
 
 @pytest.fixture
-def played(client):
-    assert client.post("/time-machine/runs", json=YEAR).status_code == 200
-    assert client.post("/ingest").status_code == 200
-    return client
+def played(visitor):
+    assert visitor.post("/time-machine/runs", json=YEAR).status_code == 200
+    return visitor
 
 
-def test_before_a_year_is_played_there_are_no_customers(client):
-    assert client.get("/playground").json() == {"currency": "usd", "customers": []}
+def test_before_a_year_is_played_there_are_no_customers(visitor):
+    assert visitor.get("/playground").json() == {"currency": "usd", "customers": []}
 
 
 def test_each_customer_comes_with_what_they_really_paid(played):

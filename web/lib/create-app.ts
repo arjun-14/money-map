@@ -30,9 +30,6 @@ export function createAppRequest({ name, price, yearly }: AppForm) {
   return { name: nameOf(name), month: price * 100, yearly };
 }
 
-/** The short name the screens use in sentences: the demo's product is "SafePlate Pro", a visitor's is just their name. */
-export const brandName = (productName: string) => (productName === "SafePlate Pro" ? "SafePlate" : productName);
-
 export function newSessionId(): string {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
   const bytes = crypto.getRandomValues(new Uint8Array(22));

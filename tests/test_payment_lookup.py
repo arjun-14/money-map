@@ -1,4 +1,4 @@
-from tests.test_webhook import FIRST_PAYMENT
+from tests.test_webhook import FIRST_PAYMENT, client  # noqa: F401 - the paying visitor's browser
 
 
 def test_a_paid_session_is_found_even_if_the_webhook_has_not_arrived(client, stripe_fake):

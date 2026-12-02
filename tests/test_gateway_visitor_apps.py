@@ -74,7 +74,7 @@ def price(price_id, product_id, interval, amount):
 
 def test_visitor_apps_are_listed_with_who_owns_them_and_when_they_began():
     client = Stripe([
-        product("prod_sp", app="safeplate"),                      # SafePlate has no session: not a visitor
+        product("prod_other", app="other"),                       # no session: not a visitor's
         product("prod_a", A, created=100), product("prod_b", B, created=200),
         product("prod_old", A, created=50, active=False),         # an archived app is already gone
     ])
@@ -84,11 +84,11 @@ def test_visitor_apps_are_listed_with_who_owns_them_and_when_they_began():
 
 def test_deleting_a_visitors_data_archives_their_app_and_deletes_only_their_clocks():
     client = Stripe(
-        [product("prod_a", A), product("prod_b", B), product("prod_sp", app="safeplate")],
+        [product("prod_a", A), product("prod_b", B), product("prod_other", app="other")],
         clocks=[
             clock(f"Money Map run r1@{A} Priya", "clk_run_a"),
             clock(f"Money Map run r2@{B} Priya", "clk_run_b"),
-            clock("Money Map run r3 Priya", "clk_run_sp"),
+            clock("Money Map run r3 Priya", "clk_run_nobodys"),
             clock(f"Money Map first {A}", "clk_first_a"),
             clock(f"Money Map first {B}", "clk_first_b"),
         ],

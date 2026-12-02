@@ -42,13 +42,6 @@ def test_a_visitors_checkout_is_for_a_new_customer_on_a_clock_frozen_now(api, st
     assert stripe_fake.checkouts[-1]["customer"] == clock.customer_id
 
 
-def test_safeplates_frozen_checkout_makes_no_clock(api, stripe_fake):
-    response = as_visitor(api, None, "post", "/checkout", json={"price_id": "price_month_900"})
-
-    assert response.status_code == 200
-    assert stripe_fake.first_clocks == {}
-
-
 def test_the_paid_webhook_saves_the_clock_customer_subscription_and_anchor(api, stripe_fake):
     create(api, A, name="TaskTide")
     subscribe(api, A)
@@ -67,9 +60,30 @@ def test_the_success_page_saves_the_same_when_no_webhook_arrived(api, stripe_fak
     subscribe(api, A)
     stripe_fake.pay("cs_test_1")
 
-    assert api.get("/payments/by-session/cs_test_1").status_code == 200
+    assert look_up(api, A).status_code == 200
 
     assert saved(api, A) == FirstCustomer(A, "cus_first_1", "clock_first_1", "sub_first_1", 1_800_000_000)
+
+
+def look_up(api, session, session_id="cs_test_1"):
+    return as_visitor(api, session, "get", f"/payments/by-session/{session_id}")
+
+
+def test_someone_elses_payment_is_not_found_and_not_saved_by_asking(api, stripe_fake):
+    create(api, A, name="TaskTide")
+    subscribe(api, A)
+    stripe_fake.pay("cs_test_1")
+
+    asked = look_up(api, B)
+
+    assert asked.status_code == 404
+    assert saved(api, A) is None  # a stranger's look changes nothing
+    assert look_up(api, A).status_code == 200
+    assert look_up(api, B).status_code == 404  # still not theirs once it is saved
+
+
+def test_looking_up_a_payment_needs_a_session(api):
+    assert look_up(api, None).json()["detail"] == "Missing session."
 
 
 def pay(api, stripe_fake, session_id, event_id, checkout=-1):
@@ -195,9 +209,9 @@ def test_a_stripe_hiccup_while_saving_is_made_good_by_the_next_visit(db_path, st
 
     stripe_fake.read_first_customer = down
     with pytest.raises(RuntimeError):
-        api.get("/payments/by-session/cs_test_1")
+        look_up(api, A)
     stripe_fake.read_first_customer = working
 
-    assert api.get("/payments/by-session/cs_test_1").status_code == 200
+    assert look_up(api, A).status_code == 200
 
     assert saved(api, A) is not None

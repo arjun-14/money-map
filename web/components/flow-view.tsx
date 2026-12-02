@@ -26,26 +26,18 @@ import { formatMoney } from "@/lib/money";
 const DOT: Record<Tone, string> = {
   charge: "bg-foreground",
   fee: "bg-fee",
-  refund: "bg-refund",
-  dispute: "bg-failure",
-  payout: "bg-primary",
   balance: "bg-dot-neutral",
 };
 
 const AMOUNT: Record<Tone, string> = {
   charge: "",
   fee: "text-fee-text",
-  refund: "text-refund-text",
-  dispute: "text-failure",
-  payout: "",
   balance: "",
 };
 
 const BAND: Record<Band["id"], { fill: string; node: string; label: string }> = {
   keep: { fill: "fill-band-net", node: "fill-primary", label: "You keep" },
   fees: { fill: "fill-band-fee", node: "fill-fee", label: "Stripe fees" },
-  refunds: { fill: "fill-band-refund", node: "fill-refund", label: "Refunds" },
-  disputes: { fill: "fill-band-dispute", node: "fill-failure", label: "Disputes" },
 };
 
 async function readError(res: Response): Promise<string> {
@@ -69,9 +61,7 @@ function Sankey({ flow }: { flow: Flow }) {
     return <p className="py-16 text-center text-sm text-muted-foreground">No money moved in {monthLabel(flow.month)}.</p>;
   }
   const height = TOP * 2 + BAR_H + GAP * (bands.length - 1);
-  const keepLabel = flow.paid_out > 0 && flow.on_the_way === 0 ? "Paid out to your bank" : "You keep";
-  const amountOf = (id: Band["id"]) =>
-    id === "keep" ? flow.net : Math.abs(id === "fees" ? flow.fees : id === "refunds" ? flow.refunds : flow.disputes);
+  const amountOf = (id: Band["id"]) => (id === "keep" ? flow.net : Math.abs(flow.fees));
   const alt = `Money flow: ${formatMoney(flow.charged, flow.currency)} charged. ${bands
     .map((b) => `${formatMoney(amountOf(b.id), flow.currency)} ${b.id === "keep" ? "kept" : BAND[b.id].label.toLowerCase()}`)
     .join(", ")}.`;
@@ -96,7 +86,7 @@ function Sankey({ flow }: { flow: Flow }) {
               dominantBaseline="middle"
               className="fill-foreground font-sans text-[13px] font-bold"
             >
-              {b.id === "keep" ? keepLabel : BAND[b.id].label}
+              {BAND[b.id].label}
               <tspan className="fill-body font-mono text-[12px] font-normal" dx={8}>
                 {formatMoney(amountOf(b.id), flow.currency)}
               </tspan>
@@ -349,7 +339,7 @@ export function FlowView() {
                     <div className="flex items-center gap-4 py-4">
                       <span className={`size-3 shrink-0 rounded-[4px] ${DOT[row.tone]}`} aria-hidden="true" />
                       <div className="min-w-0 flex-1">
-                        <div className={row.tone === "payout" ? "font-extrabold" : "font-bold"}>{row.label}</div>
+                        <div className="font-bold">{row.label}</div>
                         <div className="text-[13px] text-muted-foreground">{row.detail}</div>
                       </div>
                       <span className={`font-mono text-base ${AMOUNT[row.tone]}`} data-testid="step-amount">

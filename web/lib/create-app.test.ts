@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   MAX_NAME,
-  brandName,
+ 
   clearedSessionCookie,
   createAppRequest,
   isSessionId,
@@ -50,14 +50,6 @@ describe("createAppRequest", () => {
   it("falls back to the starter name and cuts a long name to what the API accepts", () => {
     expect(createAppRequest({ name: " ", price: 5, yearly: false }).name).toBe("TaskTide");
     expect(createAppRequest({ name: "x".repeat(50), price: 5, yearly: false }).name).toHaveLength(MAX_NAME);
-  });
-});
-
-describe("brandName", () => {
-  it("calls SafePlate Pro just SafePlate, and leaves a visitor's own name alone", () => {
-    expect(brandName("SafePlate Pro")).toBe("SafePlate");
-    expect(brandName("TaskTide")).toBe("TaskTide");
-    expect(brandName("Acme Pro")).toBe("Acme Pro");
   });
 });
 

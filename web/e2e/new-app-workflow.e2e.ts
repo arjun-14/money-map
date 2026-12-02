@@ -60,9 +60,7 @@ test("a new app, start to finish", async ({ browser }) => {
   await expect.soft(page.getByText("Save $24.00 a year")).toBeVisible();
   await expect.soft(page.getByText("4242 4242 4242 4242")).toBeVisible();
   await expect.soft(page.getByRole("status").filter({ hasText: "You subscribed" })).toHaveCount(0);
-  await expect.soft(body).not.toContainText("Back to SafePlate");
   await expect.soft(body).not.toContainText("Create your app first");
-  await expect.soft(body).not.toContainText("SafePlate");
   await expect.soft(body).not.toContainText("$9.00");
   // The server drew the sidebar box: it is in the raw HTML, so it cannot flash in.
   const cookie = (await context.cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
@@ -109,20 +107,17 @@ test("a new app, start to finish", async ({ browser }) => {
   await page.getByRole("link", { name: "Founder metrics" }).click();
   await page.getByRole("button", { name: "Refresh from Stripe" }).click();
   await expect(page.getByTestId("headline")).toContainText("GigaChad", { timeout: 120_000 });
-  await expect.soft(body).not.toContainText("SafePlate");
   await shot(page, "09-metrics");
 
   // ---- 9. Where money goes
   await page.getByRole("link", { name: "Where money goes" }).click();
   await page.getByRole("button", { name: "Refresh from Stripe" }).click();
   await expect(page.getByTestId("headline")).toContainText("charged", { timeout: 120_000 });
-  await expect.soft(body).not.toContainText("SafePlate");
   await shot(page, "10-where-money-goes");
 
   // ---- 10. Playground
   await page.getByRole("link", { name: "Pricing playground" }).click();
   await expect.soft(page.getByTestId("headline")).toContainText("What if GigaChad cost");
-  await expect.soft(body).not.toContainText("SafePlate");
   await shot(page, "11-playground");
 
   // ---- 11. Build a second app, no yearly plan: nothing from the first may leak
@@ -156,13 +151,12 @@ test("a new app, start to finish", async ({ browser }) => {
   await expect.soft(page.getByText("JungleBook · your first dollar")).toBeVisible();
 
   // The server's own HTML (what is on screen before any script runs) must already name the right app and
-  // never mention the demo or the first app, on every screen.
+  // never mention the first app, on every screen.
   const cookie2 = (await context.cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
   for (const path of ["/pricing", "/time-machine", "/where-money-goes", "/metrics", "/playground"]) {
     const full = await (await page.request.get(path, { headers: { cookie: cookie2 } })).text();
     const html = full.replace(/<script[\s\S]*?<\/script>/g, ""); // what a person could read; scripts hold framework code
     expect.soft(html, `${path}: server HTML has the app name`).toContain("JungleBook");
-    expect.soft(html, `${path}: server HTML never says SafePlate`).not.toContain("SafePlate");
     expect.soft(html, `${path}: server HTML never says GigaChad`).not.toContain("GigaChad");
     expect.soft(html, `${path}: server HTML never says $9`).not.toMatch(/\$9\b(?!\d)/);
   }
@@ -174,7 +168,6 @@ test("a new app, start to finish", async ({ browser }) => {
   await expect.soft(body, "no money carried over from the first app").not.toContainText("$34.00");
   await expect.soft(page.getByTestId("no-metrics")).toContainText("Play the time machine first");
   await expect.soft(body).not.toContainText("GigaChad");
-  await expect.soft(body).not.toContainText("SafePlate");
   await page.goto("/where-money-goes");
   await shot(page, "15-second-app-flow");
   await expect.soft(page.getByTestId("no-flow")).toContainText("Play the time machine first");
@@ -185,7 +178,6 @@ test("a new app, start to finish", async ({ browser }) => {
   await shot(page, "16-second-app-playground");
   await expect.soft(page.getByTestId("no-customers")).toContainText("Play the time machine first");
   await expect.soft(body).not.toContainText("GigaChad");
-  await expect.soft(body).not.toContainText("SafePlate");
 
   // ---- 12. Dark mode on a few screens
   await page.goto("/pricing");

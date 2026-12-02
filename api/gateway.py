@@ -27,8 +27,8 @@ class PaymentNotFound(Exception):
     """No paid Checkout Session with that id exists in Stripe."""
 
 
-class ProductNotSeeded(Exception):
-    """No active product tagged metadata.app=safeplate. Run `make seed`."""
+class NoApp(Exception):
+    """No active product is tagged with this visitor's session."""
 
 
 @dataclass(frozen=True)
@@ -52,7 +52,7 @@ class PaymentDetails:
     net: int
     paid_at: int  # unix seconds
     available_on: int  # unix seconds
-    session: str | None = None  # the visitor whose app was bought; SafePlate has none
+    session: str | None = None  # the visitor whose app was bought; none if no visitor started this checkout
     customer_id: str | None = None
     subscription_id: str | None = None
 
@@ -68,7 +68,7 @@ class FirstClock:
 
 @dataclass(frozen=True)
 class Plan:
-    """One recurring Stripe Price of the SafePlate product."""
+    """One recurring Stripe Price of a visitor's product."""
 
     price_id: str
     interval: str  # "month" or "year"
@@ -124,14 +124,14 @@ class RunInvoice:
 
 @dataclass(frozen=True)
 class BalanceTxn:
-    """One row of Stripe's balance: a charge, refund, dispute or payout. Money is integer minor units.
+    """One row of Stripe's balance, here a charge. Money is integer minor units.
 
     `amount` moves the balance by its gross value, `fee` is what Stripe kept, `net` is amount minus fee.
     """
 
     txn_id: str
-    type: str  # charge, refund, adjustment, payout, ...
-    category: str  # Stripe's reporting_category: charge, refund, dispute, payout, ...
+    type: str  # Stripe's own, e.g. charge
+    category: str  # Stripe's reporting_category, e.g. charge
     amount: int
     fee: int
     net: int
@@ -139,17 +139,7 @@ class BalanceTxn:
     created: int  # unix seconds
     available_on: int
     description: str | None
-    source_id: str | None  # the charge, refund, dispute or payout behind this row
-
-
-@dataclass(frozen=True)
-class PayoutRecord:
-    payout_id: str
-    amount: int
-    currency: str
-    created: int
-    arrival_date: int
-    status: str
+    source_id: str | None  # the charge behind this row
 
 
 @dataclass(frozen=True)
@@ -161,7 +151,7 @@ class LaneReading:
 
 @dataclass(frozen=True)
 class MetricSubscription:
-    """One subscription of the latest run. Money is integer cents; times are on the sandbox clock."""
+    """One subscription of a played year. Money is integer cents; times are on the sandbox clock."""
 
     subscription_id: str
     customer_id: str
@@ -236,23 +226,17 @@ class StripeGateway:
             client = stripe.StripeClient(api_key, http_client=PatientHTTPClient(), max_network_retries=RATE_LIMIT_RETRIES)
         self._client = client
 
-    def _product(self, session: str | None = None):
-        # list() is consistent right after a write; search() can lag. Oldest match wins, as in the seed script.
-        # A visitor's app is the product tagged with their session; SafePlate is the one with no session tag.
+    def _product(self, session: str):
+        # list() is consistent right after a write; search() can lag. A visitor's app is the product tagged
+        # with their session, and the oldest match wins.
         products = self._client.v1.products.list(params={"active": True, "limit": 100})
-
-        def mine_for(meta: dict) -> bool:
-            if session is not None:
-                return meta.get("session") == session
-            return meta.get("app") == "safeplate" and "session" not in meta
-
-        mine = [p for p in products.data if mine_for(p.metadata.to_dict() if p.metadata else {})]
+        mine = [p for p in products.data if (p.metadata.to_dict() if p.metadata else {}).get("session") == session]
         if not mine:
-            raise ProductNotSeeded()
+            raise NoApp()
         return mine[-1]
 
-    def list_plans(self, session: str | None = None) -> PlanCatalog:
-        """The active recurring prices of SafePlate, or of the visitor's own app, read live from Stripe."""
+    def list_plans(self, session: str) -> PlanCatalog:
+        """The active recurring prices of the visitor's app, read live from Stripe."""
         product = self._product(session)
         prices = self._client.v1.prices.list(
             params={"product": product.id, "active": True, "limit": 100}
@@ -268,11 +252,11 @@ class StripeGateway:
             plans=plans,
         )
 
-    def set_prices(self, month: int, year: int, session: str | None = None) -> PlanCatalog:
+    def set_prices(self, month: int, year: int, session: str) -> PlanCatalog:
         """Make these the live monthly and yearly prices. A Price cannot be edited, so a new amount is a
         new Price (or an archived one switched back on), and the others for that plan are archived."""
         product = self._product(session)
-        tag = {"session": session, "app": "visitor"} if session else {"app": "safeplate"}
+        tag = {"session": session, "app": "visitor"}
         everything = self._client.v1.prices.list(params={"product": product.id, "limit": 100}).data
         for interval, amount in (("month", month), ("year", year)):
             same_plan = [p for p in everything if getattr(p, "recurring", None) and p.recurring.interval == interval]
@@ -340,38 +324,10 @@ class StripeGateway:
         """Every test clock in the sandbox, read in full before anything is deleted from the list."""
         return list(self._client.v1.test_helpers.test_clocks.list(params={"limit": 100}).auto_paging_iter())
 
-    # Scenario runs: one test clock per customer lane, created fresh for every Play.
+    # The time machine: one test clock per customer.
     RUN_CLOCK_PREFIX = "Money Map run "
-    RUN_START = 1796083200  # 2026-12-01 00:00 UTC, the same for every run
     GOOD_CARD = "pm_card_visa"
     DECLINING_CARD = "pm_card_chargeCustomerFail"  # attaches fine, every charge is declined
-
-    def create_run_clocks(self, run_id: str, lanes: list[dict], session: str | None = None) -> list[RunLane]:
-        prices = {p.interval: p.price_id for p in self.list_plans(session).plans}
-        tag = {"session": session} if session else {}
-        handles = []
-        for lane in lanes:
-            clock = self._client.v1.test_helpers.test_clocks.create(
-                params={
-                    "frozen_time": self.RUN_START,
-                    "name": f"{self.RUN_CLOCK_PREFIX}{run_id}{f'@{session}' if session else ''} {lane['name']}",
-                }
-            )
-            customer = self._client.v1.customers.create(
-                params={
-                    "name": lane["name"],
-                    "email": f"{lane['name'].lower()}@example.com",
-                    "test_clock": clock.id,
-                    "payment_method": self.GOOD_CARD,
-                    "invoice_settings": {"default_payment_method": self.GOOD_CARD},
-                    "metadata": tag,
-                }
-            )
-            sub = self._client.v1.subscriptions.create(
-                params={"customer": customer.id, "items": [{"price": prices[lane["interval"]]}], "metadata": tag}
-            )
-            handles.append(RunLane(lane["name"], lane["interval"], clock.id, customer.id, sub.id))
-        return handles
 
     # A visitor's added customers: made at the checkout time, subscribed only when they join.
     def create_lane_customer(self, run_id: str, name: str, session: str, anchor: int) -> tuple[str, str]:
@@ -477,30 +433,8 @@ class StripeGateway:
             cache[invoice.id] = (txn.fee, txn.net)
         return cache[invoice.id]
 
-    def read_run_metrics(self, run_id: str | None = None) -> RunMetrics:
-        """Subscriptions and invoices of one run's customers, for the founder metrics.
-
-        With no run id: SafePlate's newest run (each Play deletes the one before it). A visitor's clocks are
-        named `run_id@session`, so they are never mistaken for SafePlate's, and are read by their run id.
-        """
-        clocks = [
-            c for c in self._client.v1.test_helpers.test_clocks.list(params={"limit": 100}).auto_paging_iter()
-            if (c.name or "").startswith(self.RUN_CLOCK_PREFIX)
-        ]
-
-        def run_of(clock) -> str:
-            return clock.name[len(self.RUN_CLOCK_PREFIX):].split(" ")[0].split("@")[0]
-
-        if run_id is None:
-            clocks = [c for c in clocks if "@" not in c.name[len(self.RUN_CLOCK_PREFIX):].split(" ")[0]]
-        if not clocks:
-            return RunMetrics([], [], [])
-
-        latest = run_id or run_of(max(clocks, key=lambda c: c.created))
-        return self._metrics_of([c for c in clocks if run_of(c) == latest])
-
     def read_clock_metrics(self, clock_ids: list[str]) -> RunMetrics:
-        """The same for named clocks: a visitor's year, one clock for each of their customers."""
+        """Subscriptions and invoices of a year, for the founder metrics: one clock for each customer."""
         return self._metrics_of([self._client.v1.test_helpers.test_clocks.retrieve(i) for i in clock_ids])
 
     def _metrics_of(self, clocks: list) -> RunMetrics:
@@ -529,24 +463,8 @@ class StripeGateway:
                     )
         return RunMetrics(subscriptions, invoices, lines)
 
-    def delete_run_clocks(self, run_id: str) -> None:
-        for clock in self._test_clocks():
-            name = clock.name or ""
-            # "run_id Lane" for SafePlate, "run_id@session Lane" for a visitor.
-            if name.startswith(f"{self.RUN_CLOCK_PREFIX}{run_id} ") or name.startswith(f"{self.RUN_CLOCK_PREFIX}{run_id}@"):
-                self._client.v1.test_helpers.test_clocks.delete(clock.id)
-
-    def _price_id(self, interval: str, session: str | None = None) -> str:
+    def _price_id(self, interval: str, session: str) -> str:
         return next(p.price_id for p in self.list_plans(session).plans if p.interval == interval)
-
-    def list_payouts(self) -> list[PayoutRecord]:
-        return [
-            PayoutRecord(
-                payout_id=p.id, amount=p.amount, currency=p.currency, created=p.created,
-                arrival_date=p.arrival_date, status=p.status,
-            )
-            for p in self._client.v1.payouts.list(params={"limit": 100}).auto_paging_iter()
-        ]
 
     def _customer_charges(self, customers: set[str]) -> list:
         """The charges of these customers, each with its balance transaction. A customer Stripe no longer has
@@ -587,28 +505,10 @@ class StripeGateway:
             description=getattr(t, "description", None), source_id=source_id,
         )
 
-    def list_balance_transactions(
-        self, only_customers: set[str] | None = None, exclude_customers: set[str] | None = None
-    ) -> list[BalanceTxn]:
-        """The balance transactions. A payout is one of them: the row that moves its amount out of the balance.
+    def list_balance_transactions(self, customers: set[str]) -> list[BalanceTxn]:
+        """These customers' charges, each dated by its invoice on the sandbox clock instead of the real ledger time.
 
-        Stripe has one ledger for the whole sandbox, so a transaction is claimed through its charge's customer.
-        `only_customers` (a visitor's view) asks Stripe for just those customers' charges, never the whole ledger.
-        `exclude_customers` (SafePlate's view) reads the ledger as before and drops those customers' charges,
-        keeping everything else, payouts included.
-        """
-        if only_customers is not None:
-            return self._dated_by_invoice(only_customers)
-        if exclude_customers is None:
-            return [self._balance_txn(t, getattr(t, "source", None)) for t in self._ledger()]
-        return self._safeplate_ledger(exclude_customers)
-
-    def _ledger(self, expand_source: bool = False):
-        params = {"limit": 100, **({"expand": ["data.source"]} if expand_source else {})}
-        return self._client.v1.balance_transactions.list(params=params).auto_paging_iter()
-
-    def _dated_by_invoice(self, customers: set[str]) -> list[BalanceTxn]:
-        """These customers' charges, each dated by its invoice on the sandbox clock instead of the real ledger time."""
+        Stripe has one ledger for the whole sandbox, so only these customers' charges are asked for."""
         billed = self._billed_at(customers)
         rows = []
         for c in self._customer_charges(customers):
@@ -618,39 +518,7 @@ class StripeGateway:
             rows.append(replace(row, created=billed.get(getattr(c, "payment_intent", None), row.created)))
         return rows
 
-    def _safeplate_customers(self) -> set[str]:
-        """The customers SafePlate's ledger should show: the ones with no clock (seeded payments) and the newest
-        SafePlate year. Visitors' clocks and the years played before are not SafePlate's.
-        Stripe's plain customer list leaves out a clock's customers, so each clock is asked for its own."""
-        keep = {c.id for c in self._client.v1.customers.list(params={"limit": 100}).auto_paging_iter()}
-        clocks = list(self._client.v1.test_helpers.test_clocks.list(params={"limit": 100}).auto_paging_iter())
-        runs = [c for c in clocks if (c.name or "").startswith(self.RUN_CLOCK_PREFIX) and "@" not in c.name]
-        newest = max(runs, key=lambda c: c.created).name.split(" ")[3] if runs else None  # "Money Map run <id> <Lane>"
-        for clock in clocks:
-            if clock in runs and clock.name.split(" ")[3] == newest:
-                params = {"test_clock": clock.id, "limit": 100}
-                keep |= {c.id for c in self._client.v1.customers.list(params=params).auto_paging_iter()}
-        return keep
-
-    def _safeplate_ledger(self, visitors_customers: set[str]) -> list[BalanceTxn]:
-        """SafePlate's ledger: the whole sandbox's, without the visitors' apps, and with a played year read once.
-
-        Each Play deletes the clock before it, and that deletes its customers, so a charge whose customer is gone
-        belongs to a year nobody can look at any more: it is left out, as it is for a visitor. The charges of
-        customers that still exist are dated by their invoices, so the year spans its twelve months. Everything
-        that has no customer (the seeded payments, a refund, a dispute, the payouts) keeps its real date."""
-        claimed = {c.id for c in self._customer_charges(visitors_customers)} if visitors_customers else set()
-        rows = []
-        for t in self._ledger(expand_source=True):
-            source = getattr(t, "source", None)
-            source_id = source if isinstance(source, str) or source is None else source.id
-            customer = None if isinstance(source, str) or source is None else getattr(source, "customer", None)
-            if source_id not in claimed and not customer:
-                rows.append(self._balance_txn(t, source_id))
-        alive = self._safeplate_customers()
-        return rows + self._dated_by_invoice(alive - visitors_customers)
-
-    # The visitor's paying customer, on a clock of their own. Not named like a run clock: metrics read those.
+    # The visitor's paying customer, on a clock of their own.
     FIRST_CLOCK_PREFIX = "Money Map first "
 
     def create_first_customer(self, session: str, now: int) -> str:
@@ -674,14 +542,14 @@ class StripeGateway:
                 self._client.v1.test_helpers.test_clocks.delete(clock.id)
 
     def create_checkout_session(
-        self, price_id: str, success_url: str, cancel_url: str, session: str | None = None, customer: str | None = None
+        self, price_id: str, success_url: str, cancel_url: str, session: str, customer: str
     ) -> str:
-        tag = {"session": session} if session else {}
-        # An existing customer keeps its own name unless Checkout is told it may write the typed one.
-        buyer = {"customer": customer, "customer_update": {"name": "auto"}} if customer else {}
+        tag = {"session": session}
         checkout = self._client.v1.checkout.sessions.create(
             params={
-                **buyer,
+                "customer": customer,
+                # An existing customer keeps its own name unless Checkout is told it may write the typed one.
+                "customer_update": {"name": "auto"},
                 "mode": "subscription",
                 "line_items": [{"price": price_id, "quantity": 1}],
                 "success_url": success_url,

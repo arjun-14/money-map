@@ -59,7 +59,7 @@ def test_a_monthly_first_customer_gets_the_checkout_invoice_and_eleven_renewals_
     billed = [i.billed_at for i in stripe_fake.run_customers[first.customer_id].invoices]
     assert billed == [DEC_14] + [at(2027, m, 14, 15, 32) for m in range(1, 12)]
     # Worked by hand: 12 x $9 = $108, 12 x 56c = $6.72.
-    assert run["totals"] == {"charged": 10800, "fees": 672, "refunds": 0, "keep": 10128, "currency": "usd"}
+    assert run["totals"] == {"charged": 10800, "fees": 672, "keep": 10128, "currency": "usd"}
 
 
 def test_the_clock_stops_an_hour_after_each_billing_day_and_nothing_new_is_created(stripe_fake, db_path):
@@ -70,7 +70,6 @@ def test_the_clock_stops_an_hour_after_each_billing_day_and_nothing_new_is_creat
     assert [t for _, t in stripe_fake.advances] == [at(2027, m, 14, 16, 32) for m in range(1, 12)]
     assert run["sandbox_time"] == at(2027, 11, 14, 16, 32)
     assert list(stripe_fake.run_customers) == [first.customer_id]
-    assert stripe_fake.run_sessions == []  # no run clocks, so no second charge
 
 
 def test_a_yearly_first_customer_has_only_the_checkout_invoice(stripe_fake, db_path):

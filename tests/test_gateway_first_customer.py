@@ -54,15 +54,6 @@ def test_checkout_is_opened_for_that_customer_and_copies_the_typed_name_to_them(
     assert params["customer_update"] == {"name": "auto"}
 
 
-def test_safeplates_checkout_names_no_customer():
-    client = Stripe()
-
-    StripeGateway(client=client).create_checkout_session("price_1", "http://ok", "http://no")
-
-    (_, params), = client.calls
-    assert "customer" not in params and "customer_update" not in params
-
-
 def customer_on(clock_name, **extra):
     clock = None if clock_name is None else {"id": "clock_1", "name": clock_name, "created": 1_796_226_737,
                                              "frozen_time": 1_798_908_836}  # moved on a month since
@@ -124,10 +115,11 @@ def test_only_this_visitors_earlier_first_clocks_are_deleted():
     assert deleted == ["clk_abandoned", "clk_replaced"]
 
 
-def test_run_clocks_past_the_first_hundred_are_still_deleted():
+def test_a_visitors_clocks_past_the_first_hundred_are_still_deleted():
     others = [clock(f"clk_{n}", f"Money Map first {B}") for n in range(100)]
     gateway, deleted = with_clocks(others + [clock("clk_run", f"Money Map run r1@{A} Priya")])
+    gateway._client.v1.products = SimpleNamespace(list=lambda params=None: SimpleNamespace(auto_paging_iter=lambda: iter([])))
 
-    gateway.delete_run_clocks("r1")
+    gateway.delete_visitor_data(A)
 
     assert deleted == ["clk_run"]
