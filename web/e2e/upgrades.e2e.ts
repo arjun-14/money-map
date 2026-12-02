@@ -1,14 +1,14 @@
 import { expect, test } from "@playwright/test";
 
+import { createExampleApp, wakeApi } from "./helpers";
+
 // Real sandbox: sets up a test clock customer, previews at a day, then really upgrades.
 test.setTimeout(3 * 60_000);
 
-test.beforeAll(async ({ request }) => {
-  const api = process.env.API_HEALTH_URL;
-  if (api) await request.get(api, { timeout: 120_000 });
-});
+test.beforeAll(async ({ request }) => wakeApi(request));
 
 test("preview, then upgrade: the invoice matches the preview", async ({ page }) => {
+  await createExampleApp(page);
   await page.goto("/upgrades");
   // A new customer on a fresh clock, unless an unused one (still on December 1) is already waiting.
   const fresh = page.getByRole("button", { name: /^Set up the customer$|^Start over with a new customer$/ });

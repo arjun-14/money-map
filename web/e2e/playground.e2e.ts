@@ -1,6 +1,6 @@
-import { execFileSync } from "node:child_process";
-
 import { expect, test } from "@playwright/test";
+
+import { runCustomersOf, sessionOf, stripeList as stripe, usd, wakeApi } from "./helpers";
 
 // Real sandbox. Expected numbers come from Stripe's own charges (read with the Stripe CLI), worked out by
 // hand here, never from the app. It reads the latest time machine year, so a year must have been played
@@ -9,46 +9,12 @@ test.setTimeout(3 * 60_000);
 
 type Charge = { status: string; amount: number; balance_transaction: { net: number; fee: number } };
 
-function stripe<T>(...args: string[]): T[] {
-  const rows: T[] = [];
-  let after: string | undefined;
-  for (;;) {
-    const page = JSON.parse(
-      execFileSync("stripe", [...args, "--limit", "100", ...(after ? ["--starting-after", after] : [])], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      }),
-    );
-    rows.push(...page.data);
-    if (!page.has_more) return rows;
-    after = page.data[page.data.length - 1].id;
-  }
-}
-
-function latestRunCustomers(): string[] {
-  const prefix = "Money Map run ";
-  const clocks = stripe<{ id: string; name: string; created: number }>("test_helpers", "test_clocks", "list").filter((c) => c.name?.startsWith(prefix) && !c.name.slice(prefix.length).split(" ")[0].includes("@")); // a visitor's run is "id@session"
-  const runOf = (c: { name: string }) => c.name.slice(prefix.length).split(" ")[0];
-  const newest = runOf([...clocks].sort((a, b) => b.created - a.created)[0]);
-  return clocks
-    .filter((c) => runOf(c) === newest)
-    .flatMap((c) => stripe<{ id: string }>("customers", "list", "--test-clock", c.id).map((cust) => cust.id));
-}
-
-function usd(cents: number): string {
-  const text = (Math.abs(cents) / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
-  return cents < 0 ? `−${text}` : text;
-}
-
 const estimate = (amount: number) => Math.round(amount * 0.029) + 30; // Stripe's published card fee
 
-test.beforeAll(async ({ request }) => {
-  const api = process.env.API_HEALTH_URL;
-  if (api) await request.get(api, { timeout: 120_000 });
-});
+test.beforeAll(async ({ request }) => wakeApi(request));
 
 test("the played column matches Stripe's charges, and the slider reruns them within 500 ms", async ({ page, request }) => {
-  const charges = latestRunCustomers()
+  const charges = runCustomersOf(await sessionOf(page.context()))
     .flatMap((c) => stripe<Charge>("charges", "list", "--customer", c, "--expand", "data.balance_transaction"))
     .filter((c) => c.status === "succeeded");
   await request.post("/api/ingest", { timeout: 120_000 });
@@ -65,12 +31,12 @@ test("the played column matches Stripe's charges, and the slider reruns them wit
   const newFees = rerun.reduce((s, p) => s + estimate(p), 0);
   const delta = newCharged - newFees - charges.reduce((s, c) => s + c.balance_transaction.net, 0);
 
-  const monthly = page.getByLabel("Monthly price for SafePlate Pro");
+  const monthly = page.getByLabel("Monthly price for TaskTide");
   const started = Date.now();
   await monthly.fill("15");
   await expect(page.getByTestId("delta")).toHaveText(`${delta >= 0 ? "+" : "−"}${usd(Math.abs(delta))}`, { timeout: 500 });
   console.log(`slider to screen: ${Date.now() - started} ms`);
-  await expect(page.getByTestId("headline")).toHaveText("What if SafePlate cost $15?");
+  await expect(page.getByTestId("headline")).toHaveText("What if TaskTide cost $15?");
   await expect(page.getByTestId("yearly-label")).toHaveText("$150"); // two months free, until you set it yourself
   const next = page.getByTestId("rerun");
   await expect(next.getByTestId("charged")).toHaveText(usd(newCharged));
@@ -94,7 +60,7 @@ test("the 5% leave toggle only changes the new column", async ({ page }) => {
 test("Create this price in Stripe puts it on the pricing page, and Restore brings $9 and $90 back", async ({ page, request }) => {
   try {
     await page.goto("/playground");
-    await page.getByLabel("Monthly price for SafePlate Pro").fill("12");
+    await page.getByLabel("Monthly price for TaskTide").fill("12");
     await page.getByRole("button", { name: "Create this price in Stripe" }).click();
     await expect(page.getByTestId("notice")).toContainText("$12 a month and $120 a year", { timeout: 30_000 });
 

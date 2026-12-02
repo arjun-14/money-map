@@ -1,14 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
-
-import { useInitialBrand } from "@/components/app-provider";
-import { brandName, clearedSessionCookie, sessionFromCookie } from "@/lib/create-app";
+import { createContext, useContext } from "react";
 
 export type AppState = {
   /** `expired`: the visitor had an app, Money Map deleted it after 24 hours, and the stale cookie was cleared. */
-  status: "loading" | "safeplate" | "visitor" | "expired";
-  /** What sentences call the app: "SafePlate", or the visitor's own name. */
+  status: "loading" | "visitor" | "expired";
+  /** What sentences call the app: the visitor's own name for it. */
   brand: string;
   original: { month: number; year: number | null };
   /** False until the API has answered: `brand` may come from the cookie and `original` is only a placeholder. */
@@ -17,43 +14,15 @@ export type AppState = {
   hasYearly: boolean;
 };
 
-const SAFEPLATE: AppState = { status: "loading", brand: "SafePlate", original: { month: 900, year: 9000 }, ready: false, hasYearly: true };
+export const UNKNOWN_APP: AppState = {
+  status: "loading",
+  brand: "your app",
+  original: { month: 900, year: 9000 },
+  ready: false,
+  hasYearly: true,
+};
 
-/** Whose app this browser is looking at. No cookie is the SafePlate demo; a cookie is the visitor's own app. */
-export function useApp(): AppState {
-  const initialBrand = useInitialBrand();
-  const [app, setApp] = useState<AppState>(
-    initialBrand ? { ...SAFEPLATE, status: "visitor", brand: initialBrand } : SAFEPLATE,
-  );
+export const AppContext = createContext<AppState>(UNKNOWN_APP);
 
-  useEffect(() => {
-    let cancelled = false;
-    const session = sessionFromCookie(document.cookie);
-    fetch("/api/plans", { cache: "no-store" })
-      .then(async (res) => {
-        if (cancelled) return;
-        if (res.status === 404 && session) {
-          document.cookie = clearedSessionCookie();
-          setApp({ ...SAFEPLATE, status: "expired", ready: true });
-          return;
-        }
-        if (!res.ok) throw new Error(String(res.status));
-        const body = await res.json();
-        setApp({
-          status: session ? "visitor" : "safeplate",
-          brand: brandName(body.product.name),
-          original: body.original ?? SAFEPLATE.original,
-          ready: true,
-          hasYearly: (body.plans ?? []).some((p: { interval: string }) => p.interval === "year"),
-        });
-      })
-      .catch(() => {
-        if (!cancelled) setApp({ ...SAFEPLATE, status: session ? "visitor" : "safeplate", ready: true });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  return app;
-}
+/** Whose app this browser is looking at. One answer per screen, loaded by `AppProvider`. */
+export const useApp = () => useContext(AppContext);

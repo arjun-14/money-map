@@ -1,10 +1,7 @@
-import { Suspense } from "react";
+import Link from "next/link";
 
-import { CreateCard } from "@/components/create-card";
-import { ExploreLink } from "@/components/explore-link";
 import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { WelcomeChips } from "@/components/welcome-chips";
 
 export default function Welcome() {
   return (
@@ -25,34 +22,15 @@ export default function Welcome() {
             Follow every dollar from your customer to your bank
           </h1>
           <p className="max-w-[620px] text-lg leading-relaxed text-body">
-            Money Map runs a pretend SaaS on a real Stripe sandbox. Subscribe, fast forward a year, and see exactly
+            Create your own pretend SaaS on a real Stripe sandbox. Subscribe, fast forward a year, and see exactly
             where the money goes.
           </p>
-        </div>
-
-        <div className="flex flex-wrap gap-5">
-          <ExploreLink
-            className="card-interactive group flex min-w-0 flex-[1_1_380px] flex-col gap-4 rounded-[24px] border-2 border-primary bg-card p-[30px] shadow-[0_8px_24px_rgba(79,70,229,0.10)]"
+          <Link
+            href="/create"
+            className="mt-4 rounded-xl bg-primary px-7 py-[15px] text-base font-bold text-primary-foreground transition hover:brightness-110"
           >
-            <span className="self-start rounded-full bg-accent-tint px-2.5 py-[5px] text-xs font-bold text-accent-tint-text">
-              Ready in one click
-            </span>
-            <div>
-              <div className="text-[22px] font-extrabold tracking-[-0.02em]">Explore SafePlate</div>
-              <div className="mt-1.5 text-[15px] leading-relaxed text-body">
-                An allergen scanner app on a real Stripe sandbox. Pick a plan, pay with a test card, and follow your
-                first dollar.
-              </div>
-            </div>
-            <Suspense fallback={null}>
-              <WelcomeChips />
-            </Suspense>
-            <span className="mt-1 self-start rounded-xl bg-primary px-5 py-[13px] text-[15px] font-bold text-primary-foreground transition group-hover:brightness-110">
-              Start the tour
-            </span>
-          </ExploreLink>
-
-          <CreateCard />
+            Create your app
+          </Link>
         </div>
       </div>
     </div>

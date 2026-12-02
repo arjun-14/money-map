@@ -1,10 +1,9 @@
-import { execFileSync } from "node:child_process";
-
 import { expect, test, type Page } from "@playwright/test";
 
+import { runCustomersOf, sessionOf, stripeList as stripe, usd, wakeApi } from "./helpers";
+
 // Real sandbox. The expected numbers are worked out by hand from Stripe's own subscriptions, invoices and
-// charges (read with the Stripe CLI), never from the app. It reads the latest time machine year, so a year
-// must have been played (`make e2e` for the time machine does that).
+// charges (read with the Stripe CLI), never from the app. The setup project plays the year it reads.
 test.setTimeout(3 * 60_000);
 
 type Sub = {
@@ -18,33 +17,6 @@ type Sub = {
 type Invoice = { id: string; status: string; amount_paid: number; created: number; attempt_count: number };
 type Charge = { status: string; balance_transaction: { net: number; fee: number } };
 
-function stripe<T>(...args: string[]): T[] {
-  const rows: T[] = [];
-  let after: string | undefined;
-  for (;;) {
-    const page = JSON.parse(
-      execFileSync("stripe", [...args, "--limit", "100", ...(after ? ["--starting-after", after] : [])], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      }),
-    );
-    rows.push(...page.data);
-    if (!page.has_more) return rows;
-    after = page.data[page.data.length - 1].id;
-  }
-}
-
-/** The customers of the newest "Money Map run" test clocks. */
-function latestRunCustomers(): string[] {
-  const prefix = "Money Map run ";
-  const clocks = stripe<{ id: string; name: string; created: number }>("test_helpers", "test_clocks", "list").filter((c) => c.name?.startsWith(prefix) && !c.name.slice(prefix.length).split(" ")[0].includes("@")); // a visitor's run is "id@session"
-  const runOf = (c: { name: string }) => c.name.slice(prefix.length).split(" ")[0];
-  const newest = runOf([...clocks].sort((a, b) => b.created - a.created)[0]);
-  return clocks
-    .filter((c) => runOf(c) === newest)
-    .flatMap((c) => stripe<{ id: string }>("customers", "list", "--test-clock", c.id).map((cust) => cust.id));
-}
-
 const monthOf = (unix: number) => new Date(unix * 1000).toISOString().slice(0, 7);
 const startOfNextMonth = (month: string) => {
   const [y, m] = month.split("-").map(Number);
@@ -55,15 +27,7 @@ const monthlyAmount = (s: Sub) => {
   return (recurring.interval === "year" ? Math.round(unit_amount / 12) : unit_amount) * s.items.data[0].quantity;
 };
 
-function usd(cents: number): string {
-  const text = (Math.abs(cents) / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
-  return cents < 0 ? `−${text}` : text;
-}
-
-test.beforeAll(async ({ request }) => {
-  const api = process.env.API_HEALTH_URL;
-  if (api) await request.get(api, { timeout: 120_000 });
-});
+test.beforeAll(async ({ request }) => wakeApi(request));
 
 async function refresh(page: Page) {
   const ingested = page.waitForResponse((r) => r.url().includes("/api/ingest") && r.request().method() === "POST", { timeout: 120_000 });
@@ -77,7 +41,7 @@ async function refresh(page: Page) {
 const stat = (page: Page, id: string) => page.getByTestId(id).getByTestId("stat-value");
 
 test("every month's MRR, subscribers, failures and collected money match Stripe's own objects", async ({ page }) => {
-  const customers = latestRunCustomers();
+  const customers = runCustomersOf(await sessionOf(page.context()));
   const subs = customers.flatMap((c) => stripe<Sub>("subscriptions", "list", "--customer", c, "--status", "all"));
   const invoices = customers.flatMap((c) => stripe<Invoice>("invoices", "list", "--customer", c));
   const charges = customers.flatMap((c) => stripe<Charge>("charges", "list", "--customer", c, "--expand", "data.balance_transaction"));
@@ -142,7 +106,7 @@ test("the chart, the month picker and the nav work, in light and dark mode", asy
   // The newest month is selected first. The oldest has nothing before it to compare with.
   const options = page.getByLabel("Month").locator("option");
   await page.getByLabel("Month").selectOption({ index: (await options.count()) - 1 });
-  await expect(page.getByTestId("headline")).toContainText("SafePlate starts with");
+  await expect(page.getByTestId("headline")).toContainText("TaskTide starts with");
   await expect(page.getByTestId("bridge")).toContainText("Ending MRR");
 
   await page.getByRole("button", { name: "Toggle light and dark mode" }).click();

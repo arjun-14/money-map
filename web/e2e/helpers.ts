@@ -1,0 +1,105 @@
+import { execFileSync } from "node:child_process";
+
+import { expect, type APIRequestContext, type BrowserContext, type Frame, type Page } from "@playwright/test";
+
+// Shared by the browser tests. Real sandbox: every app made here is deleted by the cleanup after 24 hours.
+
+export type App = { name: string; price: number; yearly: boolean };
+
+export async function createApp(page: Page, { name, price, yearly }: App) {
+  await page.goto("/create");
+  await page.getByLabel("App name").fill(name);
+  await page.getByLabel("Monthly price").fill(String(price));
+  const box = page.getByRole("checkbox", { name: /yearly plan/ });
+  if ((await box.isChecked()) !== yearly) await box.click();
+  await page.getByRole("button", { name: `Create ${name} in the sandbox` }).click();
+  await page.waitForURL(/\/pricing$/, { timeout: 60_000 });
+}
+
+/** The app most tests run on: "Fill with an example", which is TaskTide at $9 a month and $90 a year. */
+export async function createExampleApp(page: Page) {
+  await page.goto("/create");
+  await page.getByRole("button", { name: "Fill with an example" }).click();
+  await page.getByRole("button", { name: "Create TaskTide in the sandbox" }).click();
+  await page.waitForURL(/\/pricing$/, { timeout: 60_000 });
+}
+
+export const YEAR_DONE = "Nov 1, 2027";
+
+/** Presses Play on the time machine and waits for Stripe to settle the whole year. */
+export async function playYear(page: Page) {
+  await page.getByRole("button", { name: /^Play the year$|^Play again$/ }).click();
+  await expect(page.getByRole("button", { name: "Playing…" })).toBeVisible();
+  await expect(page.getByTestId("sandbox-date")).toHaveText(YEAR_DONE, { timeout: 8 * 60_000 });
+  await expect(page.getByRole("button", { name: "Play again" })).toBeVisible();
+}
+
+export async function sessionOf(context: BrowserContext): Promise<string> {
+  return (await context.cookies()).find((c) => c.name === "mm_session")!.value;
+}
+
+/** Every row of a Stripe CLI list, so expected numbers come from Stripe and never from the app. */
+export function stripeList<T>(...args: string[]): T[] {
+  const rows: T[] = [];
+  let after: string | undefined;
+  for (;;) {
+    const page = JSON.parse(
+      execFileSync("stripe", [...args, "--limit", "100", ...(after ? ["--starting-after", after] : [])], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }),
+    );
+    rows.push(...page.data);
+    if (!page.has_more) return rows;
+    after = page.data[page.data.length - 1].id;
+  }
+}
+
+/** The customers one visitor's time machine years made: their test clocks carry the session in the name. */
+export function runCustomersOf(session: string): string[] {
+  return stripeList<{ id: string; name: string }>("test_helpers", "test_clocks", "list")
+    .filter((clock) => (clock.name ?? "").includes(`@${session} `))
+    .flatMap((clock) => stripeList<{ id: string }>("customers", "list", "--test-clock", clock.id))
+    .map((customer) => customer.id);
+}
+
+export function usd(cents: number): string {
+  const text = (Math.abs(cents) / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
+  return cents < 0 ? `−${text}` : text;
+}
+
+/** A free Render API sleeps when idle; wake it before the first page that needs it. */
+export async function wakeApi(request: APIRequestContext) {
+  const api = process.env.API_HEALTH_URL;
+  if (api) await request.get(api, { timeout: 120_000 });
+}
+
+// Stripe's hosted Checkout renders its form inside an iframe; find the one with the email box.
+async function checkoutFrame(page: Page): Promise<Frame> {
+  const email = (f: Frame) => f.getByRole("textbox", { name: "Email" });
+  await expect
+    .poll(async () => {
+      for (const f of page.frames()) if (await email(f).count()) return true;
+      return false;
+    }, { timeout: 30_000 })
+    .toBe(true);
+  for (const f of page.frames()) if (await email(f).count()) return f;
+  throw new Error("Checkout form frame not found");
+}
+
+export async function payWithTestCard(page: Page, name: string, onForm?: () => Promise<void>) {
+  await page.waitForURL(/checkout\.stripe\.com/, { timeout: 60_000 });
+  const form = await checkoutFrame(page);
+  await onForm?.();
+  await form.getByRole("textbox", { name: "Email" }).fill("tester@example.com");
+  await form.getByRole("button", { name: "Card", exact: true }).click();
+  await form.getByRole("textbox", { name: "Card number" }).fill("4242424242424242");
+  await form.getByRole("textbox", { name: "Expiration (MM/YY)" }).fill("12 / 34");
+  await form.getByRole("textbox", { name: "Security code" }).fill("123");
+  await form.getByRole("textbox", { name: "Name on card" }).fill(name);
+  await form.getByRole("textbox", { name: "ZIP code" }).fill("94107");
+  // Skip Stripe Link sign-up, which would ask for a phone number.
+  await form.getByRole("checkbox", { name: "Save my information for faster checkout" }).uncheck();
+  await form.getByRole("button", { name: "Subscribe", exact: true }).click();
+  await page.waitForURL(/\/success\?session_id=cs_test_/, { timeout: 60_000 });
+}

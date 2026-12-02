@@ -8,6 +8,9 @@ const DAY_SECONDS = 24 * 3600; // visitor data is deleted after 24 hours, so the
 
 export type AppForm = { name: string; price: number; yearly: boolean };
 
+/** What "Fill with an example" puts in the form, so a demo never starts from an empty one. */
+export const EXAMPLE_APP: AppForm = { name: STARTER_NAME, price: 9, yearly: true };
+
 const dollars = (n: number) => `$${n}`;
 const nameOf = (raw: string) => raw.trim().slice(0, MAX_NAME) || STARTER_NAME;
 

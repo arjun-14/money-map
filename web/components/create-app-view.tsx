@@ -7,6 +7,7 @@ import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import {
+  EXAMPLE_APP,
   SESSION_COOKIE,
   clearedSessionCookie,
   brandCookie,
@@ -36,8 +37,8 @@ const subscribeToNothing = () => () => {};
 let freshSession: string | null = null; // minted once per page load, so the id shown is the id used
 
 /**
- * Someone who already made an app keeps their id (the cookie, or the copy kept in localStorage after they went
- * back to SafePlate), so making another counts against the same daily limit. A new visitor gets a fresh id,
+ * Someone who already made an app keeps their id (the cookie, or the copy kept in localStorage after the cookie
+ * was cleared), so making another counts against the same daily limit. A new visitor gets a fresh id,
  * which only becomes their cookie once the app exists.
  */
 function currentSession(): string {
@@ -57,6 +58,12 @@ export function CreateAppView() {
   const [error, setError] = useState<string | null>(null);
 
   const preview = previewFor({ name, price, yearly });
+
+  function fillExample() {
+    setName(EXAMPLE_APP.name);
+    setPrice(EXAMPLE_APP.price);
+    setYearly(EXAMPLE_APP.yearly);
+  }
 
   async function create() {
     if (!session) return;
@@ -96,7 +103,7 @@ export function CreateAppView() {
         </header>
 
         <div>
-          <h1 className="text-[32px] font-extrabold tracking-[-0.03em]">Create your own app</h1>
+          <h1 className="text-[32px] font-extrabold tracking-[-0.03em]">Create your app</h1>
         </div>
 
         <div className="flex flex-wrap items-start gap-6">
@@ -108,9 +115,19 @@ export function CreateAppView() {
             className={`${cardClass} flex min-w-0 flex-[1_1_420px] flex-col gap-6 p-7`}
           >
             <div className="flex flex-col gap-2">
-              <label htmlFor="appname" className="text-sm font-bold">
-                App name
-              </label>
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <label htmlFor="appname" className="text-sm font-bold">
+                  App name
+                </label>
+                <button
+                  type="button"
+                  onClick={fillExample}
+                  disabled={busy}
+                  className="text-[13px] font-semibold text-accent-text underline underline-offset-4"
+                >
+                  Fill with an example
+                </button>
+              </div>
               <input
                 id="appname"
                 type="text"

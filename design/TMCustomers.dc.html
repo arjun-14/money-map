@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Time machine, add and remove customers</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;family=DM+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F6F7F9}
+a{color:#475569;text-decoration:none}a:hover{color:#0F172A}
+</style>
+</helmet>
+<div style="min-height: 1120px; background: #F6F7F9; color: #0F172A; font-family: Manrope, system-ui, sans-serif; box-sizing: border-box; display: flex; flex-wrap: wrap">
+<aside style="flex: 1 1 220px; max-width: 240px; min-width: 200px; background: #FFFFFF; border-right: 1px solid #E5E7EB; padding: 28px 20px; box-sizing: border-box; display: flex; flex-direction: column; gap: 28px">
+<div style="display: flex; align-items: center; gap: 10px">
+<svg width="30" height="30" viewBox="0 0 64 64" aria-hidden="true"><path d="M10 50 L10 16 L32 38 L54 16 L54 50" stroke="#4F46E5" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="10" cy="50" r="6" fill="#0F172A"/><circle cx="54" cy="50" r="8" fill="#4F46E5"/><circle cx="54" cy="50" r="3" fill="#FFFFFF"/></svg>
+<span style="font-weight: 800; font-size: 18px; letter-spacing: -0.02em">Money Map</span>
+</div>
+<nav style="display: flex; flex-direction: column; gap: 4px; font-size: 14px; font-weight: 500">
+<a href="#" style="padding: 10px 12px; border-radius: 10px">Your first dollar</a>
+<a href="#" style="background: #EEF2FF; color: #4F46E5; padding: 10px 12px; border-radius: 10px">Time machine</a>
+<a href="#" style="padding: 10px 12px; border-radius: 10px">Upgrades</a>
+<a href="#" style="padding: 10px 12px; border-radius: 10px">Where money goes</a>
+<a href="#" style="padding: 10px 12px; border-radius: 10px">Founder metrics</a>
+<a href="#" style="padding: 10px 12px; border-radius: 10px">Pricing playground</a>
+</nav>
+<div style="margin-top: auto; font-size: 12px; color: #64748B; line-height: 1.5; background: #F8FAFC; border: 1px solid #E5E7EB; border-radius: 12px; padding: 12px">Running on a Stripe sandbox. No real money moves.</div>
+</aside>
+<main style="flex: 999 1 560px; min-width: 0; padding: 30px 36px 40px; box-sizing: border-box">
+<div style="max-width: 1000px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px">
+
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px">
+<div>
+<div style="font-size: 13px; color: #64748B; font-weight: 600">Time machine · TaskTide</div>
+<h1 style="margin: 6px 0 0; font-size: 30px; font-weight: 800; letter-spacing: -0.03em">Build a year of customers, then play it</h1>
+</div>
+<div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap">
+<div style="background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 12px; padding: 7px 14px">
+<div style="font-size: 11px; color: #64748B; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em">Sandbox date</div>
+<div style="font-family: 'DM Mono', monospace; font-size: 15px">{{dateLabel}}</div>
+</div>
+<button onClick="{{play}}" style="font: inherit; font-weight: 700; font-size: 14px; color: #FFFFFF; background: #4F46E5; border: 0; border-radius: 12px; padding: 13px 18px; cursor: pointer; min-width: 150px">{{playLabel}}</button>
+</div>
+</div>
+
+<div style="{{bannerStyle}}">
+<span>{{bannerText}}</span>
+<sc-if value="{{hasSel}}" hint-placeholder-val="{{ false }}"><button onClick="{{unselect}}" style="font: inherit; font-size: 13px; font-weight: 700; color: inherit; background: transparent; border: 0; cursor: pointer; text-decoration: underline">Done</button></sc-if>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start">
+<section style="flex: 1 1 200px; max-width: 220px; background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 8px">
+<div style="font-weight: 800; font-size: 14px; padding: 2px 4px 4px">Events</div>
+<sc-for list="{{tray}}" as="t" hint-placeholder-count="3">
+<button onClick="{{t.pick}}" aria-pressed="{{t.on}}" style="{{t.style}}">
+<span style="{{t.iconWrap}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{t.icon}}"/></svg></span>
+<span style="display: flex; flex-direction: column; gap: 1px; text-align: left"><span style="font-size: 13px; font-weight: 700">{{t.label}}</span><span style="font-size: 11px; font-weight: 500; color: #64748B">{{t.desc}}</span></span>
+</button>
+</sc-for>
+<div style="font-size: 11px; color: #64748B; line-height: 1.5; padding: 6px 4px 0">Upgrades and seats arrive in the next step.</div>
+</section>
+
+<section style="flex: 999 1 560px; min-width: 0; background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 20px; padding: 18px 22px; display: flex; flex-direction: column">
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px">
+<div style="font-weight: 800; font-size: 14px">Customers <span style="font-weight: 600; color: #64748B">· {{countLabel}}</span></div>
+</div>
+<div style="display: flex; gap: 5px; padding-left: 206px; padding-right: 40px; margin-bottom: 4px; font-family: 'DM Mono', monospace; font-size: 11px; color: #64748B">
+<sc-for list="{{heads}}" as="h" hint-placeholder-count="12"><span style="{{h.style}}">{{h.label}}</span></sc-for>
+</div>
+<sc-for list="{{lanes}}" as="l" hint-placeholder-count="1">
+<div style="display: flex; align-items: center; gap: 5px; padding: 10px 0; border-top: 1px solid #F1F5F9">
+<div style="width: 200px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; align-items: center; gap: 6px"><span style="font-weight: 800; font-size: 15px">{{l.name}}</span><sc-if value="{{l.locked}}" hint-placeholder-val="{{ false }}"><span style="font-size: 10px; font-weight: 800; color: #047857; background: #ECFDF5; border-radius: 999px; padding: 3px 7px">FIRST PAYMENT</span></sc-if></div>
+<div style="font-size: 12px; color: #64748B">{{l.sub}}</div>
+</div>
+<sc-for list="{{l.cells}}" as="c" hint-placeholder-count="12">
+<button onClick="{{c.place}}" aria-label="{{c.aria}}" title="{{c.aria}}" style="{{c.style}}">
+<sc-if value="{{c.hasIcon}}" hint-placeholder-val="{{ false }}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{c.icon}}"/></svg></sc-if>
+<sc-if value="{{c.hasText}}" hint-placeholder-val="{{ false }}"><span>{{c.text}}</span></sc-if>
+</button>
+</sc-for>
+<div style="width: 34px; display: flex; justify-content: flex-end">
+<sc-if value="{{l.removable}}" hint-placeholder-val="{{ true }}"><button onClick="{{l.remove}}" aria-label="{{l.removeLabel}}" title="{{l.removeLabel}}" style="font: inherit; width: 32px; height: 32px; border-radius: 9px; border: 1px solid #E2E8F0; background: #FFFFFF; color: #64748B; cursor: pointer; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></sc-if>
+<sc-if value="{{l.locked}}" hint-placeholder-val="{{ false }}"><span title="Paid on Your first dollar, so they stay" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; color: #94A3B8"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span></sc-if>
+</div>
+</div>
+</sc-for>
+
+<div style="margin-top: 8px; border: 1px dashed #C7D2FE; background: #F8FAFF; border-radius: 16px; padding: 14px 16px; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 5px">
+<label for="cname" style="font-size: 12px; font-weight: 700; color: #475569">Name</label>
+<input id="cname" type="text" value="{{draftName}}" onChange="{{onName}}" maxlength="20" style="font: inherit; font-size: 14px; width: 130px; padding: 9px 11px; border: 1px solid #CBD5E1; border-radius: 10px; background: #FFFFFF; color: #0F172A">
+</div>
+<div style="display: flex; flex-direction: column; gap: 5px">
+<span style="font-size: 12px; font-weight: 700; color: #475569">Plan</span>
+<div role="group" aria-label="Plan" style="display: inline-flex; background: #EEF0F4; border-radius: 10px; padding: 3px">
+<button onClick="{{draftMonthly}}" aria-pressed="{{draftIsMonthly}}" style="{{draftMonthlyStyle}}">Monthly $12</button>
+<button onClick="{{draftYearly}}" aria-pressed="{{draftIsYearly}}" style="{{draftYearlyStyle}}">Yearly $120</button>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 5px">
+<label for="cjoin" style="font-size: 12px; font-weight: 700; color: #475569">Joins in</label>
+<select id="cjoin" value="{{draftJoin}}" onChange="{{onJoin}}" style="font: inherit; font-size: 14px; padding: 9px 11px; border: 1px solid #CBD5E1; border-radius: 10px; background: #FFFFFF; color: #0F172A">
+<sc-for list="{{joinOptions}}" as="o" hint-placeholder-count="12"><option value="{{o.value}}">{{o.label}}</option></sc-for>
+</select>
+</div>
+<button onClick="{{add}}" style="{{addStyle}}">+ Add customer</button>
+<span style="font-size: 12px; color: #64748B; padding-bottom: 10px">{{addHint}}</span>
+</div>
+
+<div style="display: flex; gap: 14px; flex-wrap: wrap; margin-top: 14px; font-size: 12px; color: #475569">
+<span><span style="display: inline-block; width: 14px; height: 8px; border-radius: 4px; background: #A7F3D0; margin-right: 6px"></span>Paid at checkout</span>
+<span><span style="display: inline-block; width: 14px; height: 8px; border-radius: 4px; background: #C7D2FE; margin-right: 6px"></span>Charged</span>
+<span><span style="display: inline-block; width: 14px; height: 8px; border-radius: 4px; background: #EEF2FF; border: 1px solid #C7D2FE; margin-right: 6px"></span>Covered by yearly</span>
+<span><span style="display: inline-block; width: 14px; height: 8px; border-radius: 4px; background: repeating-linear-gradient(135deg,#F1F5F9 0 3px,#FFFFFF 3px 6px); border: 1px solid #E2E8F0; margin-right: 6px"></span>Not a customer yet</span>
+<span><span style="display: inline-block; width: 14px; height: 8px; border-radius: 4px; background: #FEE2E2; margin-right: 6px"></span>Payment failed</span>
+</div>
+</section>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 14px">
+<div style="flex: 1 1 170px; background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 16px; padding: 14px 18px"><div style="font-size: 13px; color: #64748B">Charged</div><div style="font-family: 'DM Mono', monospace; font-size: 23px; margin-top: 2px">{{gross}}</div></div>
+<div style="flex: 1 1 170px; background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 16px; padding: 14px 18px"><div style="font-size: 13px; color: #64748B">Stripe fees</div><div style="font-family: 'DM Mono', monospace; font-size: 23px; margin-top: 2px; color: #C2410C">−{{fees}}</div></div>
+<div style="flex: 1 1 170px; background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 16px; padding: 14px 18px"><div style="font-size: 13px; color: #64748B">Active customers at year end</div><div style="font-family: 'DM Mono', monospace; font-size: 23px; margin-top: 2px">{{active}}</div></div>
+<div style="flex: 1 1 170px; background: #0F172A; color: #F8FAFC; border-radius: 16px; padding: 14px 18px"><div style="font-size: 13px; color: #CBD5E1">You keep</div><div style="font-family: 'DM Mono', monospace; font-size: 23px; margin-top: 2px">{{keep}}</div></div>
+</div>
+
+<section style="background: #EEF2FF; border-radius: 20px; padding: 18px 22px; font-size: 14px; line-height: 1.6; color: #312E81">
+<span style="font-weight: 800">What Stripe is doing:</span> {{firstName}} paid at checkout, and that customer was created on a <span style="font-family: 'DM Mono', monospace; font-size: 13px">test clock</span>, so the year continues their real <span style="font-family: 'DM Mono', monospace; font-size: 13px">Subscription</span> with no second charge. Each new customer gets their own clock, and their Subscription starts only when Play reaches the month they join.
+</section>
+
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1120}}'>
+class Component extends DCLogic {
+  componentWillUnmount() { if (this.timer) clearInterval(this.timer); }
+  renderVals() {
+    const st = this.state || {};
+    const MAX = 10;
+    const lanesState = st.lanes || [
+      { id: 1, name: 'Priya', plan: 'monthly', join: 0, locked: true },
+      { id: 2, name: 'Marco', plan: 'yearly', join: 3 },
+      { id: 3, name: 'Lena', plan: 'monthly', join: 7 }
+    ];
+    const events = st.events || [{ lane: 3, m: 9, t: 'recover' }, { lane: 1, m: 9, t: 'leave' }];
+    const sel = st.sel || null;
+    const shown = st.m != null ? st.m : 12;
+    const playing = !!st.playing;
+    const draft = st.draft || { name: 'Sam', plan: 'monthly', join: 4 };
+    const H = ['Dec','Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov'];
+    const FULL = ['December','January','February','March','April','May','June','July','August','September','October','November'];
+    const dates = ['Dec 1, 2026','Jan 1, 2027','Feb 1, 2027','Mar 1, 2027','Apr 1, 2027','May 1, 2027','Jun 1, 2027','Jul 1, 2027','Aug 1, 2027','Sep 1, 2027','Oct 1, 2027','Nov 1, 2027','Dec 1, 2027'];
+    const T = {
+      fail: { label: 'Card fails', desc: 'Declined from here on', fg: '#B91C1C', bg: '#FEF2F2', icon: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M15 9l-6 6M9 9l6 6' },
+      recover: { label: 'Fails, then recovers', desc: 'Declined, retry succeeds', fg: '#047857', bg: '#ECFDF5', icon: 'M21 12a9 9 0 1 1-3-6.7M21 4v5h-5' },
+      leave: { label: 'Leaves', desc: 'No renewals after this', fg: '#334155', bg: '#F1F5F9', icon: 'M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11' }
+    };
+    const MONTHLY = 1200, YEARLY = 12000;
+    const fee = (c) => Math.round(c * 0.029) + 30;
+    const $ = (c) => (c / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+    let G = 0, F = 0, active = 0;
+    const lanes = lanesState.map((L) => {
+      let left = false, failing = false;
+      const coveredUntil = L.plan === 'yearly' ? L.join + 11 : -1;
+      const cells = H.map((h, i) => {
+        const ev = events.find((e) => e.lane === L.id && e.m === i);
+        const ty = ev ? T[ev.t] : null;
+        let kind, charge = 0;
+        if (i < L.join) kind = 'before';
+        else if (left) kind = 'left';
+        else if (i === L.join) { kind = L.locked ? 'checkout' : 'paid'; charge = L.plan === 'yearly' ? YEARLY : MONTHLY; }
+        else if (i <= coveredUntil) kind = 'covered';
+        else if (ev && ev.t === 'fail') { failing = true; kind = 'failed'; }
+        else if (failing) kind = 'failed';
+        else { kind = 'paid'; charge = MONTHLY; }
+        if (ev && ev.t === 'leave') left = true;
+        if (i < shown && charge > 0) { G += charge; F += fee(charge); }
+        const done = i < shown;
+        const bgFor = { before: 'repeating-linear-gradient(135deg,#F1F5F9 0 4px,#FFFFFF 4px 8px)', checkout: '#A7F3D0', paid: '#C7D2FE', covered: '#EEF2FF', failed: '#FEE2E2', left: '#F8FAFC' };
+        const bg = done || kind === 'before' ? bgFor[kind] : '#F8FAFC';
+        const canPlace = i > L.join && !(L.plan === 'yearly' && sel && sel !== 'leave');
+        return {
+          hasIcon: !!ty, icon: ty ? ty.icon : '',
+          hasText: !ty && kind === 'checkout', text: '✓',
+          aria: L.name + ', ' + h + ': ' + (ty ? ty.label : kind === 'checkout' ? 'paid at checkout' : kind === 'before' ? 'not a customer yet' : kind),
+          place: () => {
+            if (playing || !canPlace) return;
+            const rest = events.filter((x) => !(x.lane === L.id && x.m === i));
+            this.setState({ events: sel && !(ev && ev.t === sel) ? rest.concat([{ lane: L.id, m: i, t: sel }]) : rest, m: null });
+          },
+          style: 'flex: 1; min-width: 0; height: 40px; padding: 0; border-radius: 9px; display: flex; align-items: center; justify-content: center; font: inherit; font-size: 13px; font-weight: 800; transition: background 0.25s; cursor: ' + (canPlace ? 'pointer' : 'default') + '; color: ' + (ty ? ty.fg : '#047857') + '; background: ' + (ty ? ty.bg : bg) + '; border: ' + (ty ? '2px solid ' + ty.fg : kind === 'covered' && done ? '1px solid #C7D2FE' : '1px solid #EEF0F4') + (i === shown - 1 && st.m != null ? '; box-shadow: 0 0 0 3px #A5B4FC' : '')
+        };
+      });
+      if (!left && !failing && L.join < 12) active += 1;
+      const planText = L.plan === 'yearly' ? 'Yearly $120' : 'Monthly $12';
+      return {
+        name: L.name, locked: !!L.locked, removable: !L.locked,
+        sub: L.locked ? planText + ' · paid at checkout' : planText + ' · joins ' + H[L.join],
+        removeLabel: 'Remove ' + L.name,
+        remove: () => this.setState({ lanes: lanesState.filter((x) => x.id !== L.id), events: events.filter((e) => e.lane !== L.id), m: null }),
+        cells
+      };
+    });
+    const seg = (on) => 'font: inherit; font-size: 12px; font-weight: 700; border: 0; border-radius: 8px; padding: 7px 10px; cursor: pointer; ' + (on ? 'background: #FFFFFF; color: #4F46E5; box-shadow: 0 1px 2px rgba(15,23,42,0.12)' : 'background: transparent; color: #64748B');
+    const full = lanesState.length >= MAX;
+    const nameOk = draft.name.trim().length > 0;
+    const selT = sel ? T[sel] : null;
+    const firstName = (lanesState.find((l) => l.locked) || { name: 'Your first customer' }).name;
+    return {
+      dateLabel: dates[shown],
+      countLabel: lanesState.length + ' of ' + MAX,
+      heads: H.map((h, i) => ({ label: h, style: 'flex: 1; text-align: center; ' + (st.m != null && i === shown - 1 ? 'color: #4F46E5; font-weight: 700' : '') })),
+      tray: Object.keys(T).map((k) => ({
+        label: T[k].label, desc: T[k].desc, icon: T[k].icon, on: sel === k,
+        pick: () => this.setState({ sel: sel === k ? null : k }),
+        iconWrap: 'width: 30px; height: 30px; flex: none; border-radius: 9px; display: flex; align-items: center; justify-content: center; color: ' + T[k].fg + '; background: ' + T[k].bg,
+        style: 'font: inherit; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 14px; cursor: pointer; min-height: 50px; color: #0F172A; ' + (sel === k ? 'background: ' + T[k].bg + '; border: 2px solid ' + T[k].fg : 'background: #FFFFFF; border: 1px solid #EEF0F4')
+      })),
+      hasSel: !!sel,
+      bannerText: selT ? 'Placing "' + selT.label + '". Click a month after the customer joins. Click a placed event to remove it.' : 'Add customers below, pick when they join, then drop events on their months.',
+      bannerStyle: 'display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 13px; font-weight: 600; border-radius: 12px; padding: 11px 16px; ' + (selT ? 'background: ' + selT.bg + '; color: ' + selT.fg + '; border: 1px solid ' + selT.fg : 'background: #FFFFFF; color: #475569; border: 1px solid #E5E7EB'),
+      unselect: () => this.setState({ sel: null }),
+      lanes,
+      draftName: draft.name,
+      onName: (e) => this.setState({ draft: Object.assign({}, draft, { name: e.target.value }) }),
+      draftIsMonthly: draft.plan === 'monthly', draftIsYearly: draft.plan === 'yearly',
+      draftMonthlyStyle: seg(draft.plan === 'monthly'), draftYearlyStyle: seg(draft.plan === 'yearly'),
+      draftMonthly: () => this.setState({ draft: Object.assign({}, draft, { plan: 'monthly' }) }),
+      draftYearly: () => this.setState({ draft: Object.assign({}, draft, { plan: 'yearly' }) }),
+      draftJoin: String(draft.join),
+      onJoin: (e) => this.setState({ draft: Object.assign({}, draft, { join: Number(e.target.value) }) }),
+      joinOptions: FULL.map((f, i) => ({ value: String(i), label: f })),
+      add: () => {
+        if (full || !nameOk) return;
+        const id = Math.max(0, ...lanesState.map((l) => l.id)) + 1;
+        const next = ['Ana', 'Ben', 'Chen', 'Dev', 'Eli', 'Fatima', 'Gus', 'Hana'][id % 8];
+        this.setState({ lanes: lanesState.concat([{ id, name: draft.name.trim(), plan: draft.plan, join: draft.join }]), draft: { name: next, plan: draft.plan, join: draft.join }, m: null });
+      },
+      addStyle: 'font: inherit; font-size: 14px; font-weight: 700; border: 0; border-radius: 10px; padding: 11px 16px; ' + (full || !nameOk ? 'background: #E2E8F0; color: #94A3B8; cursor: not-allowed' : 'background: #4F46E5; color: #FFFFFF; cursor: pointer'),
+      addHint: full ? 'Up to ' + MAX + ' customers, so a year plays in a couple of minutes.' : 'Each customer gets their own test clock.',
+      gross: $(G), fees: $(F), keep: $(G - F), active: String(active),
+      firstName,
+      playLabel: playing ? 'Playing ' + H[Math.max(0, shown - 1)] + '…' : (st.m === 12 ? '↺ Play again' : '▶ Play the year'),
+      play: () => {
+        if (this.timer) clearInterval(this.timer);
+        this.setState({ m: 0, playing: true, sel: null });
+        this.timer = setInterval(() => {
+          const cur = (this.state && this.state.m) || 0;
+          if (cur >= 12) { clearInterval(this.timer); this.timer = null; this.setState({ playing: false }); }
+          else this.setState({ m: cur + 1 });
+        }, 380);
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

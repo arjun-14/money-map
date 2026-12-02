@@ -16,5 +16,6 @@ app = create_app(
     web_url=os.environ.get("WEB_URL", "http://localhost:3000"),
     refresh_on_start=True,
     apps_per_day=int(os.environ.get("APPS_PER_DAY", "3")),
+    max_live_apps=int(os.environ.get("MAX_LIVE_APPS", "25")),
     cleanup_token=os.environ.get("CLEANUP_TOKEN"),  # without it the nightly cleanup door stays closed
 )

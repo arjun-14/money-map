@@ -11,6 +11,7 @@ import {
   sessionCookie,
   sessionFromCookie,
   shortSession,
+  EXAMPLE_APP,
 } from "./create-app";
 
 describe("previewFor", () => {
@@ -89,5 +90,11 @@ describe("sessions", () => {
 
   it("shows a short form, like the mockup's mm_7f3a", () => {
     expect(shortSession("mm_" + "7f3a".repeat(6))).toBe("mm_7f3a");
+  });
+});
+
+describe("the example app", () => {
+  it("previews as TaskTide at $9 a month and $90 a year", () => {
+    expect(previewFor(EXAMPLE_APP)).toMatchObject({ name: "TaskTide", monthLabel: "$9", yearLabel: "$90" });
   });
 });

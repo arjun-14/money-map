@@ -1,65 +1,38 @@
-import { execFileSync } from "node:child_process";
-
 import { expect, test, type Page } from "@playwright/test";
 
-// Real sandbox. The expected numbers come from `stripe balance_transactions list`, not from the app.
+import { runCustomersOf, sessionOf, stripeList, usd, wakeApi } from "./helpers";
+
+// Real sandbox. The expected numbers come from this visitor's invoices and balance transactions (read with the
+// Stripe CLI), not from the app. The setup project plays the year.
 test.setTimeout(3 * 60_000);
 
-type Txn = { id: string; type: string; reporting_category: string; amount: number; fee: number; net: number; created: number };
-
-function stripeList<T>(...args: string[]): T[] {
-  const rows: T[] = [];
-  let after: string | undefined;
-  for (;;) {
-    const page = JSON.parse(
-      execFileSync("stripe", [...args, "--limit", "100", ...(after ? ["--starting-after", after] : [])], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      }),
-    );
-    rows.push(...page.data);
-    if (!page.has_more) return rows;
-    after = page.data[page.data.length - 1].id;
-  }
-}
-
-/**
- * The sandbox has one ledger for everyone. Visitors' apps (created on /create) have their own screens, so the
- * SafePlate screen must not count their charges. A visitor's test clocks carry their session in the name:
- * "Money Map run <id>@mm_… <lane>" and "Money Map upgrade <id> mm_…". Found from Stripe, not from the app.
- */
-function visitorBalanceTransactionIds(): Set<string> {
-  const clocks = stripeList<{ id: string; name: string }>("test_helpers", "test_clocks", "list").filter(
-    (c) => /@mm_/.test(c.name ?? "") || /^Money Map upgrade \S+ mm_/.test(c.name ?? ""),
-  );
-  const ids = new Set<string>();
-  for (const clock of clocks) {
-    for (const customer of stripeList<{ id: string }>("customers", "list", "--test-clock", clock.id)) {
-      for (const charge of stripeList<{ balance_transaction: string | null }>("charges", "list", "--customer", customer.id)) {
-        if (charge.balance_transaction) ids.add(charge.balance_transaction);
-      }
-    }
-  }
-  return ids;
-}
-
-function stripeBalanceTransactions(): Txn[] {
-  const visitors = visitorBalanceTransactionIds();
-  return stripeList<Txn>("balance_transactions", "list").filter((t) => !visitors.has(t.id));
-}
+type Invoice = { amount_paid: number; created: number };
+type Charge = { status: string; amount: number; balance_transaction: { fee: number; net: number } };
 
 const monthOf = (unix: number) => new Date(unix * 1000).toISOString().slice(0, 7);
-const sum = (rows: Txn[], pick: (t: Txn) => number) => rows.reduce((total, t) => total + pick(t), 0);
 
-function usd(cents: number): string {
-  const text = (Math.abs(cents) / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
-  return cents < 0 ? `−${text}` : text;
+/**
+ * One month of one visitor's money. An invoice is dated on the sandbox clock; its balance transaction is not. In a
+ * plain year every charge of a customer is the same price, so each of their invoices costs the same fee.
+ */
+function stripeMonth(customers: string[], month: string) {
+  const total = { charges: 0, fees: 0, count: 0 };
+  for (const customer of customers) {
+    const charges = stripeList<Charge>("charges", "list", "--customer", customer, "--expand", "data.balance_transaction")
+      .filter((c) => c.status === "succeeded");
+    const fees = new Set(charges.map((c) => c.balance_transaction.fee));
+    expect(fees.size, "every charge of a customer has the same fee").toBe(1);
+    for (const invoice of stripeList<Invoice>("invoices", "list", "--customer", customer)) {
+      if (monthOf(invoice.created) !== month || invoice.amount_paid === 0) continue;
+      total.charges += invoice.amount_paid;
+      total.fees += [...fees][0];
+      total.count += 1;
+    }
+  }
+  return total;
 }
 
-test.beforeAll(async ({ request }) => {
-  const api = process.env.API_HEALTH_URL;
-  if (api) await request.get(api, { timeout: 120_000 });
-});
+test.beforeAll(async ({ request }) => wakeApi(request));
 
 /** Clicks Refresh and waits until the API has re-read Stripe and the screen has loaded the new numbers. */
 async function refresh(page: Page) {
@@ -77,17 +50,17 @@ test("every step matches Stripe's balance transactions to the cent, and each one
   await refresh(page);
 
   const month = await page.getByLabel("Month").inputValue();
-  const mine = stripeBalanceTransactions().filter((t) => monthOf(t.created) === month);
-  const rows = mine.filter((t) => t.reporting_category !== "payout");
+  const stripe = stripeMonth(runCustomersOf(await sessionOf(page.context())), month);
+  expect(stripe.count).toBeGreaterThan(0);
   const expected = {
-    charges: { amount: sum(mine.filter((t) => t.reporting_category === "charge"), (t) => t.amount), count: mine.filter((t) => t.reporting_category === "charge").length },
-    fees: { amount: -sum(rows, (t) => t.fee), count: rows.filter((t) => t.fee !== 0).length },
-    refunds: { amount: sum(rows.filter((t) => t.reporting_category === "refund"), (t) => t.amount), count: rows.filter((t) => t.reporting_category === "refund").length },
-    disputes: { amount: sum(rows.filter((t) => t.reporting_category === "dispute"), (t) => t.amount), count: rows.filter((t) => t.reporting_category === "dispute").length },
-    // A payout is the balance transaction that takes money out to the bank, shown as a positive amount.
-    payouts: { amount: -sum(mine.filter((t) => t.reporting_category === "payout"), (t) => t.net), count: mine.filter((t) => t.reporting_category === "payout").length },
+    charges: { amount: stripe.charges, count: stripe.count },
+    fees: { amount: -stripe.fees, count: stripe.count },
+    // A plain year has no refunds or disputes, and a visitor's screen has no payouts: those belong to the account.
+    refunds: { amount: 0, count: 0 },
+    disputes: { amount: 0, count: 0 },
+    payouts: { amount: 0, count: 0 },
   };
-  const net = sum(rows, (t) => t.net);
+  const net = stripe.charges - stripe.fees;
 
   // The screen's own numbers.
   for (const [step, want] of Object.entries(expected)) {
@@ -119,18 +92,9 @@ test("every step matches Stripe's balance transactions to the cent, and each one
     await expect(detail).toHaveCount(0);
   }
 
-  // The steps add up to what Stripe says the month's balance moved by.
-  expect(expected.charges.amount + expected.fees.amount + expected.refunds.amount + expected.disputes.amount).toBe(net);
   await expect(page.getByText("do not add up")).toHaveCount(0); // the screen only warns when its own totals disagree
-
-  // What is still in the balance is what was kept, less what was paid out.
-  if (expected.payouts.count > 0) {
-    await expect(page.getByTestId("headline")).toContainText(`${usd(expected.payouts.amount)} reached your bank`);
-  }
-  const balance = page.locator('[data-testid="step"][data-step="balance"]');
-  if (net - expected.payouts.amount !== 0) {
-    await expect(balance.getByTestId("step-amount")).toHaveText(usd(net - expected.payouts.amount));
-  }
+  // Nothing is paid out of a visitor's app, so all that was kept is still in the balance.
+  await expect(page.locator('[data-testid="step"][data-step="balance"]').getByTestId("step-amount")).toHaveText(usd(net));
 });
 
 test("the money flow chart and the month picker work, in light and dark mode", async ({ page }) => {
@@ -142,7 +106,8 @@ test("the money flow chart and the month picker work, in light and dark mode", a
   const options = await page.getByLabel("Month").locator("option").allTextContents();
   if (options.length > 1) {
     const before = await page.getByTestId("headline").textContent();
-    await page.getByLabel("Month").selectOption({ index: 1 });
+    // The oldest: neighbouring months of a plain year are identical, but only the first has the yearly payment.
+    await page.getByLabel("Month").selectOption({ index: options.length - 1 });
     await expect(page.getByTestId("headline")).not.toHaveText(before ?? "");
   }
 

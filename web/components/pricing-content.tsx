@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
-import Link from "next/link";
 
 import { LastPaymentBanner } from "@/components/last-payment-banner";
+import { NoApp } from "@/components/no-app";
 import { SubscribeButton } from "@/components/subscribe-button";
 import { PlansError, getPlans } from "@/lib/api";
 import { brandName, sessionFromCookie } from "@/lib/create-app";
@@ -61,15 +61,7 @@ export async function PricingContent() {
     catalog = await getPlans(session);
   } catch (e) {
     if (e instanceof PlansError && e.status === 404) {
-      return (
-        <div role="status" className="flex flex-col items-start gap-3 rounded-card border border-border bg-card p-7">
-          <h1 className="text-[22px] font-extrabold tracking-[-0.02em]">Your app is gone</h1>
-          <p className="text-sm text-body">Apps are deleted after 24 hours. Make a new one, or go back to SafePlate.</p>
-          <Link href="/create" className="rounded-xl bg-primary px-5 py-3 text-sm font-bold text-primary-foreground">
-            Create your own app
-          </Link>
-        </div>
-      );
+      return <NoApp expired />;
     }
     return (
       <div role="alert" className="rounded-card border border-border bg-failure-bg p-7 text-sm font-semibold text-failure">

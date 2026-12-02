@@ -2,11 +2,12 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import { Suspense } from "react";
 
-import { AppProvider } from "@/components/app-provider";
+import { AppProvider, UnlessExpired } from "@/components/app-provider";
 import { AppSwitcher } from "@/components/app-switcher";
 import { Logo } from "@/components/logo";
+import { NoApp } from "@/components/no-app";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { BRAND_COOKIE, SESSION_COOKIE } from "@/lib/create-app";
+import { BRAND_COOKIE, sessionFromCookie } from "@/lib/create-app";
 
 const NAV = [
   { id: "first-dollar", label: "Your first dollar", href: "/pricing" },
@@ -17,10 +18,16 @@ const NAV = [
   { id: "playground", label: "Pricing playground", href: "/playground" },
 ];
 
+/** Without an app there is nothing to show. Decided on the server, so the screen never mounts or asks for data. */
+async function NeedsApp({ children }: { children: React.ReactNode }) {
+  if (!sessionFromCookie((await cookies()).toString())) return <NoApp />;
+  return <UnlessExpired>{children}</UnlessExpired>;
+}
+
 /** The server knows from the cookies whose app this is, so every screen has the right name on the first paint. */
 async function AppSession({ children }: { children: React.ReactNode }) {
   const jar = await cookies();
-  const brand = jar.get(SESSION_COOKIE)?.value
+  const brand = sessionFromCookie(jar.toString())
     ? (jar.get(BRAND_COOKIE)?.value ?? null)
     : null;
   return (
@@ -85,7 +92,7 @@ export function AppShell({
               <div className="flex justify-end">
                 <ThemeToggle />
               </div>
-              {children}
+              <NeedsApp>{children}</NeedsApp>
             </div>
           </main>
         </div>

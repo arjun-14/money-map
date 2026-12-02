@@ -1,7 +1,9 @@
-import { expect, test, type Frame, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+import { payWithTestCard } from "./helpers";
 
 // One visitor's whole journey on their own app, in a real browser against the real sandbox:
-// welcome -> create -> pricing -> pay -> success -> home (continue) -> time machine -> upgrades -> metrics ->
+// welcome -> create -> pricing -> pay -> success -> home -> time machine -> upgrades -> metrics ->
 // where money goes -> playground -> build a second app (no yearly) and check nothing leaks from the first.
 // Soft assertions: one run reports every problem it finds, not just the first.
 
@@ -11,44 +13,6 @@ async function shot(page: Page, name: string) {
   await page.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => {}); // Stripe pages never go idle
   await page.waitForTimeout(600); // let numbers and charts finish drawing
   await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
-}
-
-async function checkoutFrame(page: Page): Promise<Frame> {
-  const email = (f: Frame) => f.getByRole("textbox", { name: "Email" });
-  await expect
-    .poll(async () => {
-      for (const f of page.frames()) if (await email(f).count()) return true;
-      return false;
-    }, { timeout: 30_000 })
-    .toBe(true);
-  for (const f of page.frames()) if (await email(f).count()) return f;
-  throw new Error("Checkout form frame not found");
-}
-
-async function pay(page: Page, name: string) {
-  await page.waitForURL(/checkout\.stripe\.com/, { timeout: 60_000 });
-  const form = await checkoutFrame(page);
-  await shot(page, "checkout");
-  await form.getByRole("textbox", { name: "Email" }).fill("tester@example.com");
-  await form.getByRole("button", { name: "Card", exact: true }).click();
-  await form.getByRole("textbox", { name: "Card number" }).fill("4242424242424242");
-  await form.getByRole("textbox", { name: "Expiration (MM/YY)" }).fill("12 / 34");
-  await form.getByRole("textbox", { name: "Security code" }).fill("123");
-  await form.getByRole("textbox", { name: "Name on card" }).fill(name);
-  await form.getByRole("textbox", { name: "ZIP code" }).fill("94107");
-  await form.getByRole("checkbox", { name: "Save my information for faster checkout" }).uncheck();
-  await form.getByRole("button", { name: "Subscribe", exact: true }).click();
-  await page.waitForURL(/\/success\?session_id=cs_test_/, { timeout: 60_000 });
-}
-
-async function createApp(page: Page, { name, price, yearly }: { name: string; price: number; yearly: boolean }) {
-  await page.goto("/create");
-  await page.getByLabel("App name").fill(name);
-  await page.getByLabel("Monthly price").fill(String(price));
-  const box = page.getByRole("checkbox", { name: /yearly plan/ });
-  if ((await box.isChecked()) !== yearly) await box.click();
-  await page.getByRole("button", { name: `Create ${name} in the sandbox` }).click();
-  await page.waitForURL(/\/pricing$/, { timeout: 60_000 });
 }
 
 test("a new app, start to finish", async ({ browser }) => {
@@ -70,13 +34,11 @@ test("a new app, start to finish", async ({ browser }) => {
 
   // ---- 1. Welcome, no app yet
   await page.goto("/");
-  await expect.soft(page.getByRole("link", { name: /Create your own app/ })).toBeVisible();
-  await expect.soft(page.getByTestId("continue-card")).toHaveCount(0);
-  await expect.soft(page.getByText("Start the tour")).toBeVisible();
+  await expect.soft(page.getByRole("link", { name: "Create your app", exact: true })).toBeVisible();
   await shot(page, "01-welcome");
 
   // ---- 2. Create page
-  await page.getByRole("link", { name: /Create your own app/ }).click();
+  await page.getByRole("link", { name: "Create your app", exact: true }).click();
   await expect(page).toHaveURL(/\/create$/);
   const body = page.locator("body");
   await expect.soft(body).not.toContainText("Step 1 of 1");
@@ -99,7 +61,7 @@ test("a new app, start to finish", async ({ browser }) => {
   await expect.soft(page.getByText("4242 4242 4242 4242")).toBeVisible();
   await expect.soft(page.getByRole("status").filter({ hasText: "You subscribed" })).toHaveCount(0);
   await expect.soft(body).not.toContainText("Back to SafePlate");
-  await expect.soft(body).not.toContainText("Create your own app");
+  await expect.soft(body).not.toContainText("Create your app first");
   await expect.soft(body).not.toContainText("SafePlate");
   await expect.soft(body).not.toContainText("$9.00");
   // The server drew the sidebar box: it is in the raw HTML, so it cannot flash in.
@@ -108,18 +70,16 @@ test("a new app, start to finish", async ({ browser }) => {
   expect.soft(raw, "sidebar box is in the server HTML").toContain("GigaChad");
   await shot(page, "03-pricing");
 
-  // ---- 4. Logo goes home, home offers to continue
+  // ---- 4. Logo goes home; the app is still there afterwards
   await page.getByRole("link", { name: "Money Map home" }).click();
   await expect(page).toHaveURL(/localhost:\d+\/$/);
-  await expect.soft(page.getByTestId("continue-card")).toContainText("GigaChad");
   await shot(page, "04-home-with-app");
-  await page.getByRole("link", { name: "Continue with GigaChad" }).click();
-  await expect(page).toHaveURL(/\/pricing$/);
+  await page.goto("/pricing");
   await expect.soft(page.getByText("$12.00").first()).toBeVisible();
 
   // ---- 5. Pay monthly with the test card
   await page.getByRole("button", { name: "Subscribe monthly" }).click();
-  await pay(page, "Gia Tester");
+  await payWithTestCard(page, "Gia Tester", () => shot(page, "checkout"));
   await expect.soft(page.getByRole("heading", { level: 1 })).toContainText("Gia Tester just subscribed to GigaChad", { timeout: 30_000 });
   await expect.soft(page.getByText("Follow the $12.00")).toBeVisible();
   await expect.soft(page.getByText("−$0.65")).toBeVisible(); // 2.9% of 12.00 is 35 cents, plus 30
@@ -179,7 +139,7 @@ test("a new app, start to finish", async ({ browser }) => {
 
   // ---- 12. Build a second app, no yearly plan: nothing from the first may leak
   await page.goto("/");
-  await page.getByRole("link", { name: "Build a new app" }).click();
+  await page.getByRole("link", { name: "Create your app", exact: true }).click();
   await page.getByLabel("App name").fill("JungleBook");
   await page.getByLabel("Monthly price").fill("20");
   const box = page.getByRole("checkbox", { name: /yearly plan/ });
