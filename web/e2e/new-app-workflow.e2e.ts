@@ -111,7 +111,7 @@ test("a new app, start to finish", async ({ browser }) => {
   await expect.soft(body).not.toContainText("$9");
   await shot(page, "09-upgrades-before");
   await page.getByRole("button", { name: "Set up the customer" }).click();
-  await expect(page.getByText(/Upgrades · .*GigaChad monthly/)).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByText("Upgrades · Gia Tester, GigaChad monthly")).toBeVisible({ timeout: 90_000 });
   await expect.soft(page.getByText(/Remaining time on GigaChad/)).toBeVisible({ timeout: 90_000 });
   await expect.soft(body).not.toContainText("$9.00");
   await expect.soft(body).not.toContainText("SafePlate");

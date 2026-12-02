@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass, replace
 
 from stripe import InvalidRequestError
@@ -548,7 +549,9 @@ class StripeGateway:
     def _price_id(self, interval: str, session: str | None = None) -> str:
         return next(p.price_id for p in self.list_plans(session).plans if p.interval == interval)
 
-    def create_upgrade_customer(self, upgrade_id: str, session: str | None = None) -> UpgradeSetup:
+    def create_upgrade_customer(
+        self, upgrade_id: str, session: str | None = None, name: str = UPGRADE_CUSTOMER
+    ) -> UpgradeSetup:
         # A visitor's clock carries their session in its name, so cleanup can find it and nobody else's.
         suffix = f" {session}" if session else ""
         tag = {"session": session} if session else {}
@@ -557,8 +560,9 @@ class StripeGateway:
         )
         customer = self._client.v1.customers.create(
             params={
-                "name": self.UPGRADE_CUSTOMER,
-                "email": f"{self.UPGRADE_CUSTOMER.lower()}@example.com",
+                "name": name,
+                # A typed name may hold spaces or letters an address cannot.
+                "email": f"{'.'.join(re.findall('[a-z0-9]+', name.lower())) or 'customer'}@example.com",
                 "test_clock": clock.id,
                 "payment_method": self.GOOD_CARD,
                 "invoice_settings": {"default_payment_method": self.GOOD_CARD},
@@ -570,7 +574,7 @@ class StripeGateway:
                 "customer": customer.id, "items": [{"price": self._price_id("month", session)}], "metadata": tag,
             }
         )
-        return UpgradeSetup(self.UPGRADE_CUSTOMER, clock.id, customer.id, sub.id, sub.items.data[0].id, session)
+        return UpgradeSetup(name, clock.id, customer.id, sub.id, sub.items.data[0].id, session)
 
     def _swap_to_yearly(self, item_id: str, proration_date: int, session: str | None = None) -> dict:
         # No billing_cycle_anchor: Stripe keeps the renewal date on the 1st and prorates the yearly price.

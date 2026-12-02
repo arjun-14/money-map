@@ -303,12 +303,12 @@ class FakeStripe:
         if session:
             self.deleted_upgrade_sessions.append(session)
 
-    def create_upgrade_customer(self, upgrade_id: str, session: str | None = None) -> UpgradeSetup:
+    def create_upgrade_customer(self, upgrade_id: str, session: str | None = None, name: str = "Priya") -> UpgradeSetup:
         if session:
             self.upgrade_sessions.append(session)
         self.upgrade_applied: list[int] = []
         self.upgrade_clock_time = DEC_1_2026
-        return UpgradeSetup("Priya", f"clock_{upgrade_id}", f"cus_{upgrade_id}", f"sub_{upgrade_id}", f"si_{upgrade_id}")
+        return UpgradeSetup(name, f"clock_{upgrade_id}", f"cus_{upgrade_id}", f"sub_{upgrade_id}", f"si_{upgrade_id}")
 
     def _upgrade_lines(self, at: int) -> list[UpgradeLine]:
         jan_1, next_dec_1 = month_starts_between(DEC_1_2026, DEC_1_2026 + 400 * 86400)[0], DEC_1_2026 + 365 * 86400

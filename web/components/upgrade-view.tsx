@@ -49,11 +49,17 @@ export function UpgradeView() {
   const [previewDay, setPreviewDay] = useState<number | null>(null); // the day the shown preview is for
   const [busy, setBusy] = useState<"setup" | "confirm" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [payer, setPayer] = useState<string | null>(null); // the first customer's name, once someone has paid
 
   useEffect(() => {
     let cancelled = false;
+    const firstCustomer = fetch("/api/time-machine/first-customer", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => !cancelled && body && setPayer(body.name))
+      .catch(() => {}); // only the name on the screen depends on it
     fetch("/api/upgrades/latest")
       .then(async (res) => {
+        await firstCustomer; // so the stand-in name never flashes first
         if (cancelled) return;
         if (res.ok) {
           const saved: Upgrade = await res.json();
@@ -131,7 +137,7 @@ export function UpgradeView() {
     }
   }, [upgradeId, day]);
 
-  const name = upgrade?.customer_name ?? "Priya";
+  const name = upgrade?.customer_name ?? payer ?? "Priya";
   const result = upgrade?.result ?? null;
   const previewing = ready && previewDay !== day;
   const shown = result ?? preview;
@@ -169,8 +175,8 @@ export function UpgradeView() {
         <section className="flex flex-col items-start gap-3 rounded-card border border-border bg-card px-7 py-6" aria-label="Set up">
           <h2 className="text-lg font-extrabold">Start with one customer</h2>
           <div className="flex flex-col gap-1 text-[15px] text-body">
-            <p>Money Map creates Priya on a monthly {app.brand} plan, on a Stripe test clock frozen at December 1, 2026.</p>
-            <p>Then you pick the day Priya switches to yearly.</p>
+            <p>Money Map creates {name} on a monthly {app.brand} plan, on a Stripe test clock frozen at December 1, 2026.</p>
+            <p>Then you pick the day {name} switches to yearly.</p>
           </div>
           <Button onClick={setup} disabled={busy !== null} className="h-auto rounded-xl px-[18px] py-3 text-sm font-bold">
             {busy === "setup" ? "Setting up…" : "Set up the customer"}

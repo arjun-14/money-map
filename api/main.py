@@ -373,7 +373,12 @@ def create_app(
                 )
         stripe.delete_upgrade_clocks(session) if session else stripe.delete_upgrade_clocks()
         upgrade_id = new_upgrade_id()
-        setup = stripe.create_upgrade_customer(upgrade_id, session) if session else stripe.create_upgrade_customer(upgrade_id)
+        found = paid_first(session)
+        named = {"name": found[1]["name"]} if found else {}  # the visitor's first customer, once there is one
+        setup = (
+            stripe.create_upgrade_customer(upgrade_id, session, **named) if session
+            else stripe.create_upgrade_customer(upgrade_id)
+        )
         if session and setup.session != session:
             setup = replace(setup, session=session)
         upgrades.create(upgrade_id, setup)
