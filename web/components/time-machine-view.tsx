@@ -325,7 +325,6 @@ export function TimeMachineView() {
               </button>
             );
           })}
-          <p className="px-1 pt-1.5 text-[11px] leading-normal text-muted-foreground">Upgrades and seats arrive in the next step.</p>
         </section>
 
         <section className="min-w-0 flex-[999_1_560px] rounded-card border border-border bg-card px-5 py-[18px] sm:px-[22px]" aria-label="Billing timeline">

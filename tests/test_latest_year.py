@@ -126,17 +126,6 @@ def test_a_failed_build_never_brings_the_older_year_back(api, stripe_fake, monke
     assert shown(api) == NOTHING
 
 
-def test_the_upgrade_demos_charge_is_not_part_of_the_year(api, stripe_fake):
-    paid(api, stripe_fake)
-    play(api)
-    demo = as_visitor(api, A, "post", "/upgrades").json()
-    one_charge_each(stripe_fake, first="cus_first_1", demo=f"cus_{demo['upgrade_id']}")
-
-    refresh(api)
-
-    assert ledger(api) == {"txn_first"}
-
-
 def test_after_two_years_metrics_and_the_playground_show_only_the_second(api, stripe_fake):
     two_years(api, stripe_fake)
 

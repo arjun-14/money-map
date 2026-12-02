@@ -11,7 +11,8 @@ This plan hides SafePlate (its code is frozen and removed in the last slice) and
 3. **The year starts on the checkout day.** If the first customer paid on Dec 14, every column of the time machine is one billing period: Dec 14, Jan 14, Feb 14 and so on.
 4. **The time machine starts with that single customer.** Visitors add and remove customers (up to 10). Each new customer picks a plan (monthly or yearly) and the period they join; they join on the same day of the month as the first customer (for example "Apr 14").
 5. **Customers can leave.** The Cancel event is renamed **Leaves**. Card fails and Fails, then recovers stay.
-6. **Every other page reads only the latest year.** Where the money goes, Founder metrics, Pricing playground and Upgrades show the most recent Play and nothing older.
+6. **Every other page reads only the latest year.** Where the money goes, Founder metrics and Pricing playground show the most recent Play and nothing older.
+7. **The Upgrades page is dropped.** It added little to the story, so it goes in V6, and plan upgrades and seats are not built.
 
 ## Design reference
 
@@ -29,7 +30,7 @@ This plan hides SafePlate (its code is frozen and removed in the last slice) and
 | New customers | One test clock each (Stripe allows at most 3 customers per clock). Clock and customer are created at the anchor when Play starts; the **subscription is created when Play reaches their join period**, so Stripe bills from that day. |
 | Join day | Same day of the month as the first customer. Picking any day is a later stretch goal. |
 | Customer limit | 10, including the first. Keeps a year to a few minutes and stays within sandbox rate limits. |
-| Events | Card fails, Fails then recovers, Leaves. Upgrade to yearly and Add a seat move into the time machine in V6. |
+| Events | Card fails, Fails then recovers, Leaves. No upgrade or seat events. |
 | Latest run only | Every customer row carries the `run_id` it was made for; ingest reads only the latest run's customers plus the first customer's checkout charge. |
 | Clocks only move forward | After a year is played, the first customer's clock sits at the end of it. "Play again" replays saved results; starting a fresh year needs a new first payment. |
 
@@ -42,7 +43,7 @@ This plan hides SafePlate (its code is frozen and removed in the last slice) and
 | V3 | 3 | Time machine starts with that one customer | Subscriptions, Invoices | Play continues the real subscription: no second charge, renewals on the checkout day |
 | V4 | 4 to 5 | Add and remove customers, join periods, Leaves | Subscriptions created over time, cancellation | Up to 10 customers joining and leaving in different periods |
 | V5 | 6 | Every page reads only the latest year | Balance transactions, invoices by run | Two years played back to back: only the second shows anywhere |
-| V6 | 7 to 8 | Upgrades and seats inside the time machine | Prorations, invoice previews | Upgrades page shows the prorations from the latest year |
+| V6 | 7 | Drop the Upgrades page | | A smaller app: first dollar, time machine and the three pages that read its year |
 | V7 | 9 | Remove SafePlate's frozen code | | No SafePlate anywhere; every test still passes |
 | V8 | 10 | Polish, deploy, demo | | A clean 5 minute demo on the public link |
 
@@ -162,16 +163,26 @@ Notes from the build:
 - Browser tests: only affected specs were run. Setup, metrics, playground, where money goes and new app workflow: 17 of 17. Two tests from create app and one from time machine: 3 of 3. `latest-year` passed after two mistakes in the new spec were fixed. `first-payment`, `upgrades`, `no-app` and the other create app and time machine tests were not run.
 - Local sandbox: 41 test apps were deleted by hand during the slice, after repeated browser runs filled the cap of 25.
 
-## Slice V6 (days 7 to 8): Upgrades and seats inside the time machine
+## Slice V6 (day 7): Drop the Upgrades page
+
+This replaces the earlier V6 (upgrade and seat events inside the time machine). Neither added enough to the project, so prorations leave the app. `PLAN.md` slice 4 and `design/Upgrades.dc.html` stay as history.
 
 Build:
-- Add **Upgrade to yearly** and **Add a seat** events (design: `design/Upgrades.dc.html` for the preview, `design/TMEventsPro.dc.html` for the tray).
-- On Play, apply them as Subscription updates with prorations at that point in the period.
-- The Upgrades page lists the upgrades and seats from the latest year, each with Stripe's proration lines explained in plain English. Remove the separate upgrade demo clock.
+- Remove the Upgrades page, its sidebar item, its demo test clock, its API and its tests.
+- Drop the `upgrades` table from existing databases, and delete the leftover upgrade test clocks in the sandbox.
+- Remove the time machine's "Upgrades and seats arrive in the next step."
 
 Done when:
-- [ ] Proration lines on the Upgrades page match the invoices in the Dashboard.
-- [ ] Every proration line has a plain English explanation.
+- [x] No Upgrades item in the sidebar; `/upgrades` and `/api/upgrades/latest` return 404.
+- [x] No `Money Map upgrade` test clocks are left in the sandbox.
+- [x] `make test`, web lint and web build pass.
+- [x] The affected browser specs pass against the real sandbox.
+
+Notes from the build:
+- Built test first: the API routes, the old database's `upgrades` table and the sidebar and tray were each checked by a failing test before the removal.
+- Two leftover upgrade test clocks were deleted from the sandbox; nightly cleanup no longer looks for that name.
+- `connect()` drops the `upgrades` table, so a running API needs a restart to pick that up.
+- `make test`: 283 Python and 126 web tests. Browser: `no-app`, `create-app`, `new-app-workflow` and the monthly first customer test in `time-machine`, 19 of 19. The other time machine tests, metrics, playground, where money goes and `latest-year` were not run.
 
 ## Slice V7 (day 9): Remove SafePlate's frozen code
 

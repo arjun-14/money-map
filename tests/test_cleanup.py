@@ -77,7 +77,6 @@ def test_an_app_older_than_a_day_is_removed_and_a_younger_one_is_kept(api, strip
 def test_cleanup_deletes_the_visitors_saved_rows_and_leaves_everyone_elses(api, stripe_fake, db_path):
     create(api, A, name="Old")
     pay_and_play(api, stripe_fake, A)
-    as_visitor(api, A, "post", "/upgrades")
     stripe_fake.clock_time += DAY - 60
     create(api, B, name="Young")
     pay_and_play(api, stripe_fake, B)
@@ -87,7 +86,7 @@ def test_cleanup_deletes_the_visitors_saved_rows_and_leaves_everyone_elses(api, 
     assert cleanup(api).json()["removed"] == 1
 
     api.app.state.con.close()  # let the test read the file; the fixture closes it again
-    for table in ("runs", "upgrades", "raw_subscriptions", "raw_invoices", "visitor_customers"):
+    for table in ("runs", "raw_subscriptions", "raw_invoices", "visitor_customers"):
         assert rows(db_path, f"SELECT count(*) FROM {table} WHERE session = '{A}'") == [(0,)], table
     assert rows(db_path, f"SELECT count(*) FROM run_months WHERE run_id IN (SELECT run_id FROM runs WHERE session = '{A}')") == [(0,)]
     assert rows(db_path, f"SELECT count(*) FROM raw_subscriptions WHERE session = '{B}'") == [(1,)]

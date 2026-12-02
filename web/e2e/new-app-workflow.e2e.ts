@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { firstClocksOf, payWithTestCard, playYear, sessionOf } from "./helpers";
 
 // One visitor's whole journey on their own app, in a real browser against the real sandbox:
-// welcome -> create -> pricing -> pay -> success -> home -> time machine -> upgrades -> metrics ->
+// welcome -> create -> pricing -> pay -> success -> home -> time machine -> metrics ->
 // where money goes -> playground -> build a second app (no yearly) and check nothing leaks from the first.
 // Soft assertions: one run reports every problem it finds, not just the first.
 
@@ -28,7 +28,7 @@ test("a new app, start to finish", async ({ browser }) => {
   });
   page.on("response", (r) => {
     const u = r.url();
-    if (r.status() >= 400 && u.includes("localhost") && !u.includes("/_next/") && !/\/(runs\/latest|upgrades\/latest|first-customer)$/.test(u))
+    if (r.status() >= 400 && u.includes("localhost") && !u.includes("/_next/") && !/\/(runs\/latest|first-customer)$/.test(u))
       problems.push(`HTTP ${r.status()} ${r.request().method()} ${u}`);
   });
 
@@ -105,39 +105,27 @@ test("a new app, start to finish", async ({ browser }) => {
   await expect.soft(page.getByTestId("total-charged")).toHaveText("$144.00"); // 12 x $12
   await shot(page, "08-time-machine-played");
 
-  // ---- 8. Upgrades
-  await page.getByRole("link", { name: "Upgrades" }).click();
-  await expect.soft(body).not.toContainText("SafePlate");
-  await expect.soft(body).not.toContainText("$9");
-  await shot(page, "09-upgrades-before");
-  await page.getByRole("button", { name: "Set up the customer" }).click();
-  await expect(page.getByText("Upgrades · Gia Tester, GigaChad monthly")).toBeVisible({ timeout: 90_000 });
-  await expect.soft(page.getByText(/Remaining time on GigaChad/)).toBeVisible({ timeout: 90_000 });
-  await expect.soft(body).not.toContainText("$9.00");
-  await expect.soft(body).not.toContainText("SafePlate");
-  await shot(page, "10-upgrades-ready");
-
-  // ---- 9. Founder metrics
+  // ---- 8. Founder metrics
   await page.getByRole("link", { name: "Founder metrics" }).click();
   await page.getByRole("button", { name: "Refresh from Stripe" }).click();
   await expect(page.getByTestId("headline")).toContainText("GigaChad", { timeout: 120_000 });
   await expect.soft(body).not.toContainText("SafePlate");
-  await shot(page, "11-metrics");
+  await shot(page, "09-metrics");
 
-  // ---- 10. Where money goes
+  // ---- 9. Where money goes
   await page.getByRole("link", { name: "Where money goes" }).click();
   await page.getByRole("button", { name: "Refresh from Stripe" }).click();
   await expect(page.getByTestId("headline")).toContainText("charged", { timeout: 120_000 });
   await expect.soft(body).not.toContainText("SafePlate");
-  await shot(page, "12-where-money-goes");
+  await shot(page, "10-where-money-goes");
 
-  // ---- 11. Playground
+  // ---- 10. Playground
   await page.getByRole("link", { name: "Pricing playground" }).click();
   await expect.soft(page.getByTestId("headline")).toContainText("What if GigaChad cost");
   await expect.soft(body).not.toContainText("SafePlate");
-  await shot(page, "13-playground");
+  await shot(page, "11-playground");
 
-  // ---- 12. Build a second app, no yearly plan: nothing from the first may leak
+  // ---- 11. Build a second app, no yearly plan: nothing from the first may leak
   await page.goto("/");
   await page.getByRole("link", { name: "Create your app", exact: true }).click();
   await page.getByLabel("App name").fill("JungleBook");
@@ -154,7 +142,7 @@ test("a new app, start to finish", async ({ browser }) => {
   await expect.soft(body).not.toContainText("GigaChad");
   await expect.soft(body).not.toContainText("$12.00");
   await expect.soft(page.getByRole("status").filter({ hasText: "You subscribed" })).toHaveCount(0);
-  await shot(page, "14-second-app-pricing");
+  await shot(page, "12-second-app-pricing");
 
   // Reload and back/forward must not resurrect the first app.
   await page.reload();
@@ -163,14 +151,14 @@ test("a new app, start to finish", async ({ browser }) => {
   await expect.soft(page.getByTestId("no-first-customer")).toContainText("Pay your first dollar first");
   await expect.soft(body).toContainText("Time machine · JungleBook");
   await expect.soft(body).not.toContainText("$12");
-  await shot(page, "15-second-app-time-machine");
+  await shot(page, "13-second-app-time-machine");
   await page.goBack();
   await expect.soft(page.getByText("JungleBook · your first dollar")).toBeVisible();
 
   // The server's own HTML (what is on screen before any script runs) must already name the right app and
   // never mention the demo or the first app, on every screen.
   const cookie2 = (await context.cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
-  for (const path of ["/pricing", "/time-machine", "/upgrades", "/where-money-goes", "/metrics", "/playground"]) {
+  for (const path of ["/pricing", "/time-machine", "/where-money-goes", "/metrics", "/playground"]) {
     const full = await (await page.request.get(path, { headers: { cookie: cookie2 } })).text();
     const html = full.replace(/<script[\s\S]*?<\/script>/g, ""); // what a person could read; scripts hold framework code
     expect.soft(html, `${path}: server HTML has the app name`).toContain("JungleBook");
@@ -182,32 +170,27 @@ test("a new app, start to finish", async ({ browser }) => {
   // A second app has no payments yet: every screen, once loaded, must say so and name JungleBook.
   await page.goto("/metrics");
   await expect.soft(page.getByTestId("headline")).toContainText("JungleBook");
-  await shot(page, "16-second-app-metrics");
+  await shot(page, "14-second-app-metrics");
   await expect.soft(body, "no money carried over from the first app").not.toContainText("$34.00");
   await expect.soft(page.getByTestId("no-metrics")).toContainText("Play the time machine first");
   await expect.soft(body).not.toContainText("GigaChad");
   await expect.soft(body).not.toContainText("SafePlate");
   await page.goto("/where-money-goes");
-  await shot(page, "17-second-app-flow");
+  await shot(page, "15-second-app-flow");
   await expect.soft(page.getByTestId("no-flow")).toContainText("Play the time machine first");
   await expect.soft(body).not.toContainText("GigaChad");
   await expect.soft(body).not.toContainText("$9 payment");
   await page.goto("/playground");
   await expect.soft(page.getByTestId("headline")).toContainText("What if JungleBook cost");
-  await shot(page, "18-second-app-playground");
+  await shot(page, "16-second-app-playground");
   await expect.soft(page.getByTestId("no-customers")).toContainText("Play the time machine first");
   await expect.soft(body).not.toContainText("GigaChad");
   await expect.soft(body).not.toContainText("SafePlate");
-  await page.goto("/upgrades");
-  await shot(page, "19-second-app-upgrades");
-  await expect.soft(page.getByText("Upgrades need a yearly plan")).toBeVisible();
-  await expect.soft(body).not.toContainText("GigaChad");
-  await expect.soft(body).not.toContainText("SafePlate");
 
-  // ---- 13. Dark mode on a few screens
+  // ---- 12. Dark mode on a few screens
   await page.goto("/pricing");
   await page.getByRole("button", { name: /dark|theme|mode/i }).first().click();
-  await shot(page, "20-dark-pricing");
+  await shot(page, "17-dark-pricing");
 
   expect(problems, `Console and network problems:\n${problems.join("\n")}`).toEqual([]);
   await context.close();

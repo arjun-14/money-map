@@ -19,9 +19,6 @@ from api.metrics import MetricsStore
 from api.playground import PlaygroundStore
 from api.runs import MONTHS, Lane, RunStore, Scenario, new_run_id, period_start, play_first_year, play_year
 from api.gateway import PaymentNotFound, ProductNotSeeded
-from api.upgrades import (
-    FIRST_DAY, LAST_DAY, AlreadyUpgraded, UpgradeStore, confirm_upgrade, new_upgrade_id, proration_date, public,
-)
 
 
 SESSION_COOKIE = "mm_session"
@@ -61,10 +58,6 @@ class PricesRequest(BaseModel):
 SEEDED_PRICES = {"month": 900, "year": 9000}  # what `make seed` creates
 
 
-class ConfirmUpgradeRequest(BaseModel):
-    day: int
-
-
 def create_app(
     stripe, db_path: str, webhook_secret: str, web_url: str, run_executor=None, refresh_on_start: bool = False,
     price_changes_per_hour: int = 10, now=time.time, apps_per_day: int = 3, runs_per_hour: int = 3,
@@ -82,13 +75,11 @@ def create_app(
     runs = RunStore(con)  # takes a cursor per call: runs are written from a background thread
     runs.mark_interrupted_runs_stalled()
     first_customers = FirstCustomerStore(con)
-    upgrades = UpgradeStore(con)
     flow = FlowStore(con)
     metrics = MetricsStore(con)
     playground = PlaygroundStore(con)
     ingest_lock = threading.Lock()
     start_lock = threading.Lock()
-    upgrade_lock = threading.Lock()
     payment_lock = threading.Lock()  # the webhook and the success page often record the same payment at once
     # Runs take minutes, so they play in a thread. Tests pass an executor that plays inline.
     run_executor = run_executor or (lambda job: threading.Thread(target=job, daemon=True).start())
@@ -367,66 +358,6 @@ def create_app(
         if run is None:  # someone else's run reads as missing
             raise HTTPException(status_code=404, detail="Run not found")
         return run
-
-    def load_upgrade(upgrade_id: str, session: str | None) -> dict:
-        upgrade = upgrades.get(upgrade_id)
-        if upgrade is None or upgrade["setup"].session != session:  # someone else's reads as missing
-            raise HTTPException(status_code=404, detail="Upgrade not found")
-        return upgrade
-
-    def checked_day(day: int) -> int:
-        if not FIRST_DAY <= day <= LAST_DAY:
-            raise HTTPException(status_code=422, detail=f"Pick a day from December {FIRST_DAY} to {LAST_DAY}.")
-        return day
-
-    @app.post("/upgrades")
-    def start_upgrade(session: str | None = Depends(current_session)):
-        """Set up one monthly customer on a fresh test clock. Replaces the previous demo."""
-        if session:
-            # The demo moves a monthly customer to the yearly plan, so the app needs both.
-            if not any(p.interval == "year" for p in load_plans(session).plans):
-                raise HTTPException(
-                    status_code=409, detail="An upgrade needs a yearly plan, and your app only has a monthly one."
-                )
-        stripe.delete_upgrade_clocks(session) if session else stripe.delete_upgrade_clocks()
-        upgrade_id = new_upgrade_id()
-        found = paid_first(session)
-        named = {"name": found[1]["name"]} if found else {}  # the visitor's first customer, once there is one
-        setup = (
-            stripe.create_upgrade_customer(upgrade_id, session, **named) if session
-            else stripe.create_upgrade_customer(upgrade_id)
-        )
-        if session and setup.session != session:
-            setup = replace(setup, session=session)
-        upgrades.create(upgrade_id, setup)
-        if session:
-            runs.remember_customers(session, [setup.customer_id])
-        return public(upgrades.get(upgrade_id))
-
-    @app.get("/upgrades/latest")
-    def latest_upgrade(session: str | None = Depends(current_session)):
-        upgrade_id = upgrades.last_id(session)
-        if upgrade_id is None:
-            raise HTTPException(status_code=404, detail="No upgrade set up yet")
-        return public(upgrades.get(upgrade_id))
-
-    @app.get("/upgrades/{upgrade_id}/preview")
-    def preview_upgrade(upgrade_id: str, day: int, session: str | None = Depends(current_session)):
-        upgrade = load_upgrade(upgrade_id, session)
-        if upgrade["status"] != "ready":
-            raise HTTPException(status_code=409, detail="This customer already upgraded.")
-        return asdict(stripe.preview_upgrade(upgrade["setup"], proration_date(checked_day(day))))
-
-    @app.post("/upgrades/{upgrade_id}/confirm")
-    def confirm_upgrade_route(upgrade_id: str, body: ConfirmUpgradeRequest, session: str | None = Depends(current_session)):
-        day = checked_day(body.day)
-        with upgrade_lock:  # two quick clicks must not both change the plan
-            upgrade = load_upgrade(upgrade_id, session)
-            try:
-                result = confirm_upgrade(stripe, upgrades, upgrade, day)
-            except AlreadyUpgraded:
-                raise HTTPException(status_code=409, detail="This customer already upgraded.")
-        return {**public(load_upgrade(upgrade_id, session)), "result": result}
 
     @app.post("/checkout")
     def checkout(body: CheckoutRequest, session: str | None = Depends(current_session)):

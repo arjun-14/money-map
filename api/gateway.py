@@ -214,64 +214,6 @@ class VisitorApp:
     created: int
 
 
-@dataclass(frozen=True)
-class UpgradeSetup:
-    """The Stripe objects behind the upgrade demo: one clock, one customer, one monthly subscription."""
-
-    customer_name: str
-    clock_id: str
-    customer_id: str
-    subscription_id: str
-    item_id: str  # the subscription item that gets swapped to the yearly price
-    session: str | None = None  # whose app this is; None is SafePlate
-
-
-@dataclass(frozen=True)
-class UpgradeLine:
-    """One line of an invoice (or invoice preview) made by a plan change. Money is integer cents."""
-
-    description: str  # Stripe's own words, e.g. "Unused time on SafePlate Pro after 14 Dec 2026"
-    amount: int  # negative for a credit
-    period_start: int  # unix seconds
-    period_end: int
-    proration: bool
-
-
-@dataclass(frozen=True)
-class UpgradePreview:
-    lines: list[UpgradeLine]
-    total: int
-    currency: str
-
-
-@dataclass(frozen=True)
-class UpgradeInvoice:
-    """The invoice Stripe really created when the plan changed; fee and net from its balance transaction."""
-
-    invoice_id: str
-    lines: list[UpgradeLine]
-    total: int
-    currency: str
-    status: str
-    fee: int
-    net: int
-
-
-def _upgrade_lines(invoice) -> list[UpgradeLine]:
-    lines = []
-    for line in invoice.lines.data:
-        # Stripe flags prorations on the line's parent, not on the line itself.
-        parent = getattr(getattr(line, "parent", None), "subscription_item_details", None)
-        lines.append(UpgradeLine(
-            description=line.description or "",
-            amount=line.amount,
-            period_start=line.period.start,
-            period_end=line.period.end,
-            proration=bool(getattr(parent, "proration", False)),
-        ))
-    return lines
-
-
 def _clock_invoice(invoice) -> ClockInvoice:
     # An open invoice that has already been tried is a failed payment Stripe will retry.
     failed = invoice.status == "open" and invoice.attempt_count > 0
@@ -382,13 +324,9 @@ class StripeGateway:
         first: only a live app is found again, so a failed delete is retried by the next cleanup."""
         for clock in self._test_clocks():
             name = clock.name or ""
-            # A visitor's run clock is "Money Map run <id>@<session> <lane>", an upgrade clock ends with the
-            # session, and their first customer's clock is named for the session alone.
-            if (
-                f"@{session} " in name
-                or (name.startswith(self.UPGRADE_CLOCK_PREFIX) and name.endswith(f" {session}"))
-                or name == f"{self.FIRST_CLOCK_PREFIX}{session}"
-            ):
+            # A visitor's run clock is "Money Map run <id>@<session> <lane>", and their first customer's clock
+            # is named for the session alone.
+            if f"@{session} " in name or name == f"{self.FIRST_CLOCK_PREFIX}{session}":
                 self._client.v1.test_helpers.test_clocks.delete(clock.id)
         for p in self._client.v1.products.list(params={"active": True, "limit": 100}).auto_paging_iter():
             if (p.metadata.to_dict() if p.metadata else {}).get("session") != session:
@@ -598,84 +536,8 @@ class StripeGateway:
             if name.startswith(f"{self.RUN_CLOCK_PREFIX}{run_id} ") or name.startswith(f"{self.RUN_CLOCK_PREFIX}{run_id}@"):
                 self._client.v1.test_helpers.test_clocks.delete(clock.id)
 
-    # Upgrade demo: one clock, frozen on the same date as every run, left at the start of the period.
-    UPGRADE_CLOCK_PREFIX = "Money Map upgrade "
-    UPGRADE_CUSTOMER = "Priya"
-
     def _price_id(self, interval: str, session: str | None = None) -> str:
         return next(p.price_id for p in self.list_plans(session).plans if p.interval == interval)
-
-    def create_upgrade_customer(
-        self, upgrade_id: str, session: str | None = None, name: str = UPGRADE_CUSTOMER
-    ) -> UpgradeSetup:
-        # A visitor's clock carries their session in its name, so cleanup can find it and nobody else's.
-        suffix = f" {session}" if session else ""
-        tag = {"session": session} if session else {}
-        clock = self._client.v1.test_helpers.test_clocks.create(
-            params={"frozen_time": self.RUN_START, "name": f"{self.UPGRADE_CLOCK_PREFIX}{upgrade_id}{suffix}"}
-        )
-        customer = self._client.v1.customers.create(
-            params={
-                "name": name,
-                "email": _email(name),
-                "test_clock": clock.id,
-                "payment_method": self.GOOD_CARD,
-                "invoice_settings": {"default_payment_method": self.GOOD_CARD},
-                "metadata": tag,
-            }
-        )
-        sub = self._client.v1.subscriptions.create(
-            params={
-                "customer": customer.id, "items": [{"price": self._price_id("month", session)}], "metadata": tag,
-            }
-        )
-        return UpgradeSetup(name, clock.id, customer.id, sub.id, sub.items.data[0].id, session)
-
-    def _swap_to_yearly(self, item_id: str, proration_date: int, session: str | None = None) -> dict:
-        # No billing_cycle_anchor: Stripe keeps the renewal date on the 1st and prorates the yearly price.
-        return {
-            "items": [{"id": item_id, "price": self._price_id("year", session)}],
-            "proration_behavior": "always_invoice",
-            "proration_date": proration_date,
-        }
-
-    def preview_upgrade(self, setup: UpgradeSetup, proration_date: int) -> UpgradePreview:
-        """The invoice Stripe would create if the customer switched to yearly at `proration_date`.
-
-        Stripe accepts a date later than the clock's time, so the clock never has to move to preview."""
-        preview = self._client.v1.invoices.create_preview(
-            params={
-                "customer": setup.customer_id,
-                "subscription": setup.subscription_id,
-                "subscription_details": self._swap_to_yearly(setup.item_id, proration_date, setup.session),
-            }
-        )
-        return UpgradePreview(lines=_upgrade_lines(preview), total=preview.total, currency=preview.currency)
-
-    def apply_upgrade(self, setup: UpgradeSetup, proration_date: int) -> UpgradeInvoice:
-        """Switch the subscription to yearly and read back the invoice Stripe made for it."""
-        params = self._swap_to_yearly(setup.item_id, proration_date, setup.session)
-        sub = self._client.v1.subscriptions.update(
-            setup.subscription_id, params={**params, "payment_behavior": "error_if_incomplete"}
-        )
-        invoice = self._client.v1.invoices.retrieve(sub.latest_invoice)
-        paid = invoice.status == "paid" and invoice.amount_paid > 0
-        fee, net = self._fee_and_net(invoice) if paid else (0, 0)
-        return UpgradeInvoice(
-            invoice_id=invoice.id, lines=_upgrade_lines(invoice), total=invoice.total,
-            currency=invoice.currency, status=invoice.status, fee=fee, net=net,
-        )
-
-    def delete_upgrade_clocks(self, session: str | None = None) -> None:
-        """Deleting a clock deletes its customer and subscription too. Only the caller's own: SafePlate's
-        clocks are named with just an id, a visitor's end with their session."""
-        for clock in self._test_clocks():
-            name = clock.name or ""
-            if not name.startswith(self.UPGRADE_CLOCK_PREFIX):
-                continue
-            mine = name.endswith(f" {session}") if session else " " not in name[len(self.UPGRADE_CLOCK_PREFIX):]
-            if mine:
-                self._client.v1.test_helpers.test_clocks.delete(clock.id)
 
     def list_payouts(self) -> list[PayoutRecord]:
         return [
@@ -757,20 +619,15 @@ class StripeGateway:
         return rows
 
     def _safeplate_customers(self) -> set[str]:
-        """The customers SafePlate's ledger should show: the ones with no clock (seeded payments), the newest
-        SafePlate year, and its upgrade demo. Visitors' clocks and the years played before are not SafePlate's.
+        """The customers SafePlate's ledger should show: the ones with no clock (seeded payments) and the newest
+        SafePlate year. Visitors' clocks and the years played before are not SafePlate's.
         Stripe's plain customer list leaves out a clock's customers, so each clock is asked for its own."""
         keep = {c.id for c in self._client.v1.customers.list(params={"limit": 100}).auto_paging_iter()}
         clocks = list(self._client.v1.test_helpers.test_clocks.list(params={"limit": 100}).auto_paging_iter())
         runs = [c for c in clocks if (c.name or "").startswith(self.RUN_CLOCK_PREFIX) and "@" not in c.name]
         newest = max(runs, key=lambda c: c.created).name.split(" ")[3] if runs else None  # "Money Map run <id> <Lane>"
         for clock in clocks:
-            name = clock.name or ""
-            if name.startswith(self.UPGRADE_CLOCK_PREFIX):
-                mine = " " not in name[len(self.UPGRADE_CLOCK_PREFIX):]
-            else:
-                mine = clock in runs and name.split(" ")[3] == newest
-            if mine:
+            if clock in runs and clock.name.split(" ")[3] == newest:
                 params = {"test_clock": clock.id, "limit": 100}
                 keep |= {c.id for c in self._client.v1.customers.list(params=params).auto_paging_iter()}
         return keep

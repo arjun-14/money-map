@@ -87,10 +87,8 @@ def test_deleting_a_visitors_data_archives_their_app_and_deletes_only_their_cloc
         [product("prod_a", A), product("prod_b", B), product("prod_sp", app="safeplate")],
         clocks=[
             clock(f"Money Map run r1@{A} Priya", "clk_run_a"),
-            clock(f"Money Map upgrade u1 {A}", "clk_up_a"),
             clock(f"Money Map run r2@{B} Priya", "clk_run_b"),
             clock("Money Map run r3 Priya", "clk_run_sp"),
-            clock("Money Map upgrade u3", "clk_up_sp"),
             clock(f"Money Map first {A}", "clk_first_a"),
             clock(f"Money Map first {B}", "clk_first_b"),
         ],
@@ -101,7 +99,7 @@ def test_deleting_a_visitors_data_archives_their_app_and_deletes_only_their_cloc
 
     assert ("archive product", "prod_a") in client.writes
     assert ("archive price", "price_a_m") in client.writes
-    assert sorted(w[1] for w in client.writes if w[0] == "clock") == ["clk_first_a", "clk_run_a", "clk_up_a"]
+    assert sorted(w[1] for w in client.writes if w[0] == "clock") == ["clk_first_a", "clk_run_a"]
     assert ("archive product", "prod_b") not in client.writes and ("archive price", "price_b_m") not in client.writes
 
 

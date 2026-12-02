@@ -25,10 +25,6 @@ from api.gateway import (
     RunInvoice,
     RunLane,
     RunMetrics,
-    UpgradeInvoice,
-    UpgradeLine,
-    UpgradePreview,
-    UpgradeSetup,
     VisitorApp,
 )
 from api.main import create_app
@@ -37,21 +33,6 @@ WEBHOOK_SECRET = "whsec_test_secret"
 
 DEC_1_2026 = 1796083200
 PRICE = {"month": 900, "year": 9000}
-
-
-def month_starts_between(start: int, end: int) -> list[int]:
-    """Every 1st of a month at 00:00 UTC in (start, end]."""
-    moment = datetime.fromtimestamp(start, tz=timezone.utc)
-    year, month = moment.year, moment.month
-    found = []
-    while True:
-        month += 1
-        if month > 12:
-            year, month = year + 1, 1
-        boundary = int(datetime(year, month, 1, tzinfo=timezone.utc).timestamp())
-        if boundary > end:
-            return found
-        found.append(boundary)
 
 
 def stripe_fee(amount: int) -> int:
@@ -183,8 +164,6 @@ class FakeStripe:
         self.app_created: dict[str, int] = {}
         self.app_originals: dict[str, dict] = {}
         self.deleted_sessions: list[str] = []
-        self.upgrade_sessions: list[str] = []
-        self.deleted_upgrade_sessions: list[str] = []
         self.payouts: list[PayoutRecord] = []
         # Yearly listed first on purpose: the API, not Stripe's ordering, decides display order.
         self.catalog = PlanCatalog(
@@ -308,10 +287,7 @@ class FakeStripe:
         return RunMetrics(subscriptions, invoices, lines)
 
     def advance_run_clock(self, clock_id: str, frozen_time: int) -> None:
-        customer = getattr(self, "run_customers", {}).get(clock_id.replace("clock_", "cus_"))
-        if customer is None:  # the upgrade demo's clock
-            self.upgrade_clock_time = frozen_time
-            return
+        customer = self.run_customers[clock_id.replace("clock_", "cus_")]
         customer.advance(frozen_time)
         if clock_id in self.first_clocks:
             self.first_clocks[clock_id].frozen_time = frozen_time
@@ -345,41 +321,6 @@ class FakeStripe:
 
     def delete_run_clocks(self, run_id: str) -> None:
         self.deleted_runs.append(run_id)
-
-    # Upgrade demo. The math is Stripe's, to the second, and matches what the sandbox returned:
-    # upgrading at noon on Dec 14 credits 508 and charges 8667 (total 8159).
-    def delete_upgrade_clocks(self, session: str | None = None) -> None:
-        self.upgrade_clocks_deleted = getattr(self, "upgrade_clocks_deleted", 0) + 1
-        if session:
-            self.deleted_upgrade_sessions.append(session)
-
-    def create_upgrade_customer(self, upgrade_id: str, session: str | None = None, name: str = "Priya") -> UpgradeSetup:
-        if session:
-            self.upgrade_sessions.append(session)
-        self.upgrade_applied: list[int] = []
-        self.upgrade_clock_time = DEC_1_2026
-        return UpgradeSetup(name, f"clock_{upgrade_id}", f"cus_{upgrade_id}", f"sub_{upgrade_id}", f"si_{upgrade_id}")
-
-    def _upgrade_lines(self, at: int) -> list[UpgradeLine]:
-        jan_1, next_dec_1 = month_starts_between(DEC_1_2026, DEC_1_2026 + 400 * 86400)[0], DEC_1_2026 + 365 * 86400
-        credit = round(PRICE["month"] * (jan_1 - at) / (jan_1 - DEC_1_2026))
-        remaining = round(PRICE["year"] * (next_dec_1 - at) / (next_dec_1 - DEC_1_2026))
-        return [
-            UpgradeLine("Unused time on SafePlate Pro", -credit, at, jan_1, True),
-            UpgradeLine("Remaining time on SafePlate Pro", remaining, at, next_dec_1, True),
-        ]
-
-    def preview_upgrade(self, setup: UpgradeSetup, proration_date: int) -> UpgradePreview:
-        lines = self._upgrade_lines(proration_date)
-        return UpgradePreview(lines=lines, total=sum(l.amount for l in lines), currency="usd")
-
-    def apply_upgrade(self, setup: UpgradeSetup, proration_date: int) -> UpgradeInvoice:
-        assert self.upgrade_clock_time == proration_date, "the clock must be at the upgrade date first"
-        self.upgrade_applied.append(proration_date)
-        lines = self._upgrade_lines(proration_date)
-        total = sum(l.amount for l in lines)
-        fee = stripe_fee(total)
-        return UpgradeInvoice("in_upgrade", lines, total, "usd", "paid", fee, total - fee)
 
     def list_balance_transactions(
         self, only_customers: set[str] | None = None, exclude_customers: set[str] | None = None

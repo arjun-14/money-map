@@ -1,6 +1,6 @@
 import type { Cell, EventType } from "@/lib/scenario";
 
-// The event tray is a registry: later slices add upgrades and seats by adding an entry.
+// The event tray is a registry: a new event is a new entry.
 export const EVENTS: { type: EventType; label: string; desc: string; icon: string; style: string }[] = [
   {
     type: "fail",

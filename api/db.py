@@ -29,14 +29,14 @@ def connect(path: str) -> duckdb.DuckDBPyConnection:
     con = duckdb.connect(path)
     con.execute(SCHEMA)
     con.execute(RUN_SCHEMA)
-    con.execute(UPGRADE_SCHEMA)
     con.execute(VISITOR_SCHEMA)
     con.execute(RAW_SCHEMA)
+    # The upgrade demo is gone. Its rows named customers, which cleanup no longer reaches.
+    con.execute("DROP TABLE IF EXISTS upgrades")
     # Databases created before the interval column existed (local dev) keep working.
     con.execute("ALTER TABLE payments ADD COLUMN IF NOT EXISTS interval VARCHAR")
     # NULL means the SafePlate demo; a visitor's rows carry their session id.
     con.execute("ALTER TABLE runs ADD COLUMN IF NOT EXISTS session VARCHAR")
-    con.execute("ALTER TABLE upgrades ADD COLUMN IF NOT EXISTS session VARCHAR")
     # Set on a visitor's year: it continues that first customer, so paying again leaves it behind.
     con.execute("ALTER TABLE runs ADD COLUMN IF NOT EXISTS first_customer_id VARCHAR")
     con.execute("ALTER TABLE payments ADD COLUMN IF NOT EXISTS session VARCHAR")
@@ -103,21 +103,6 @@ CREATE TABLE IF NOT EXISTS first_customers (
 CREATE TABLE IF NOT EXISTS copied_years (
     session VARCHAR PRIMARY KEY,
     run_id VARCHAR NOT NULL
-);
-"""
-
-UPGRADE_SCHEMA = """
-CREATE TABLE IF NOT EXISTS upgrades (
-    upgrade_id VARCHAR PRIMARY KEY,
-    customer_name VARCHAR NOT NULL,
-    clock_id VARCHAR NOT NULL,
-    customer_id VARCHAR NOT NULL,
-    subscription_id VARCHAR NOT NULL,
-    item_id VARCHAR NOT NULL,
-    status VARCHAR NOT NULL,
-    day INTEGER,
-    result_json VARCHAR,
-    created_at TIMESTAMP DEFAULT current_timestamp
 );
 """
 

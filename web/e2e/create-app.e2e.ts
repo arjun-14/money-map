@@ -55,7 +55,6 @@ test("two browsers creating different apps never see each other's app", async ({
   expect(await plansOf(b.page)).toBe("Lumen");
   for (const p of [a.page, b.page]) {
     expect((await p.request.get("/api/time-machine/runs/latest")).status()).toBe(404); // nobody has played a year
-    expect((await p.request.get("/api/upgrades/latest")).status()).toBe(404);
   }
 
   // A visitor with no app at all sees neither: only the way to make one.
@@ -76,13 +75,6 @@ test("a created app runs on the other screens too", async ({ browser }) => {
   await expect(page.getByTestId("headline")).toHaveText("How is Nimbus doing?");
   await page.getByRole("link", { name: "Pricing playground" }).click();
   await expect(page.getByTestId("headline")).toContainText("What if Nimbus cost");
-
-  // The upgrade demo prices the customer on Nimbus's own plans: $10 a month, then yearly at $100.
-  await page.getByRole("link", { name: "Upgrades" }).click();
-  await expect(page.getByRole("main").getByText(/SafePlate/)).toHaveCount(0);
-  await page.getByRole("button", { name: "Set up the customer" }).click();
-  await expect(page.getByText("Upgrades · Priya, Nimbus monthly")).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByText(/Remaining time on Nimbus/)).toBeVisible({ timeout: 60_000 });
 
   await context.close();
 });

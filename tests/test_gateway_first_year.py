@@ -76,20 +76,3 @@ def test_one_clocks_subscriptions_and_invoices_are_read_for_the_metrics():
 
     (found,) = metrics.subscriptions
     assert (found.customer_name, found.amount, found.started_at, found.clock_time) == ("Priya", 900, 100, 500)
-
-
-@pytest.mark.parametrize("name, email", [("Mona van Month", "mona.van.month@example.com"), ("李", "customer@example.com")])
-def test_the_upgrade_customer_takes_the_given_name_with_an_email_stripe_accepts(name, email):
-    calls = []
-    sub = {"id": "sub_1", "items": {"object": "list", "data": [{"id": "si_1"}]}}
-    gateway = StripeGateway(client=SimpleNamespace(v1=SimpleNamespace(
-        test_helpers=SimpleNamespace(test_clocks=SimpleNamespace(create=recording(calls, "clock", {"id": "clock_1"}))),
-        customers=SimpleNamespace(create=recording(calls, "customer", {"id": "cus_1"})),
-        subscriptions=SimpleNamespace(create=recording(calls, "subscription", sub)),
-    )))
-    gateway._price_id = lambda interval, session=None: "price_1"
-
-    setup = gateway.create_upgrade_customer("abc", name=name)
-
-    customer = next(params for what, params in calls if what == "customer")
-    assert (setup.customer_name, customer["name"], customer["email"]) == (name, name, email)

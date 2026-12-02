@@ -44,6 +44,7 @@ test("a monthly first customer: nothing before paying, then 12 invoices on their
   await payFirstDollar(page, "Mona Month");
   await page.goto("/time-machine");
   await expect(cells(page)).toHaveCount(12);
+  await expect(page.getByRole("main")).not.toContainText(/upgrades|seats/i); // the tray promises nothing more
   await expect(cells(page).first()).toHaveAttribute("aria-label", /^Mona Month, \w{3}: paid at checkout$/);
   await expect(page.getByTestId("lane-summary")).toHaveText("Not played yet");
   await expect(page.getByTestId("total-charged")).toHaveText("$9.00");

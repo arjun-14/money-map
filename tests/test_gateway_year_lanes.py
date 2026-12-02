@@ -31,6 +31,19 @@ def test_an_added_customer_gets_a_clock_at_the_checkout_time_that_cleanup_can_fi
     assert customer["metadata"] == {"session": SESSION}
 
 
+def test_a_name_with_no_latin_letters_still_gets_an_email_stripe_accepts():
+    calls = []
+    gateway = StripeGateway(client=SimpleNamespace(v1=SimpleNamespace(
+        test_helpers=SimpleNamespace(test_clocks=SimpleNamespace(create=recording(calls, "clock", {"id": "clock_1"}))),
+        customers=SimpleNamespace(create=recording(calls, "customer", {"id": "cus_1"})),
+    )))
+
+    gateway.create_lane_customer("run1", "李", SESSION, at(2026, 12, 14, 15, 32))
+
+    (_, customer) = calls[1]
+    assert (customer["name"], customer["email"]) == ("李", "customer@example.com")
+
+
 def subscribing(calls):
     gateway = StripeGateway(client=SimpleNamespace(v1=SimpleNamespace(
         subscriptions=SimpleNamespace(create=recording(calls, "subscription", {"id": "sub_1"})),

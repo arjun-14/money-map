@@ -161,25 +161,3 @@ def test_founder_metrics_and_the_playground_read_the_first_customers_year(api, s
     assert [m["month"] for m in metrics["months"]] == ["2026-12"] + [f"2027-{m:02}" for m in range(1, 12)]
     assert sum(m["charged"] for m in metrics["months"]) == 12 * 900
     assert len(as_visitor(api, A, "get", "/playground").json()["customers"]) == 1
-
-
-@pytest.mark.parametrize("typed", ["Mona Month", None])
-def test_the_upgrade_demo_is_named_for_the_first_customer(api, stripe_fake, typed):
-    from dataclasses import replace
-
-    stripe_fake.clock_time = DEC_14
-    create(api, A, name="TaskTide")
-    subscribe(api, A)
-    stripe_fake.pay("cs_test_1")
-    stripe_fake.payments["cs_test_1"] = replace(stripe_fake.payments["cs_test_1"], customer_name=typed)
-    assert api.get("/payments/by-session/cs_test_1").status_code == 200
-
-    upgrade = as_visitor(api, A, "post", "/upgrades").json()
-
-    assert upgrade["customer_name"] == (typed or "First customer")
-
-
-def test_before_anyone_has_paid_the_upgrade_demo_uses_its_stand_in(api, stripe_fake):
-    create(api, A, name="TaskTide")
-
-    assert as_visitor(api, A, "post", "/upgrades").json()["customer_name"] == "Priya"

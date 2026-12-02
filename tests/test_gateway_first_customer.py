@@ -124,13 +124,10 @@ def test_only_this_visitors_earlier_first_clocks_are_deleted():
     assert deleted == ["clk_abandoned", "clk_replaced"]
 
 
-def test_run_and_upgrade_clocks_past_the_first_hundred_are_still_deleted():
+def test_run_clocks_past_the_first_hundred_are_still_deleted():
     others = [clock(f"clk_{n}", f"Money Map first {B}") for n in range(100)]
-    gateway, deleted = with_clocks(others + [
-        clock("clk_run", f"Money Map run r1@{A} Priya"), clock("clk_up", f"Money Map upgrade u1 {A}"),
-    ])
+    gateway, deleted = with_clocks(others + [clock("clk_run", f"Money Map run r1@{A} Priya")])
 
     gateway.delete_run_clocks("r1")
-    gateway.delete_upgrade_clocks(A)
 
-    assert deleted == ["clk_run", "clk_up"]
+    assert deleted == ["clk_run"]
