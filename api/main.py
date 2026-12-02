@@ -215,7 +215,15 @@ def create_app(
             runs.create(run_id, scenario, session)
         if previous:
             stripe.delete_run_clocks(previous)  # Deleting a clock deletes its customers too
-        run_executor(lambda: play_year(stripe, runs, run_id, scenario, session=session))
+        def play_then_refresh() -> None:
+            play_year(stripe, runs, run_id, scenario, session=session)
+            # The ledger screens read a copy of Stripe's data. Take a fresh copy now, or they show the year half played.
+            try:
+                refresh_flow(session)
+            except Exception as e:
+                print(f"Could not refresh after a run: {e}. Use POST /ingest to try again.")
+
+        run_executor(play_then_refresh)
         return {"run_id": run_id}
 
     @app.get("/time-machine/runs/latest")

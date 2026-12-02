@@ -119,3 +119,16 @@ def test_a_visitor_has_no_payouts_because_stripe_pays_out_the_whole_account(clie
     mine = as_visitor(client, A, "get", "/flow", params={"month": "2026-11"}).json()
     assert mine["paid_out"] == 0 and mine["payouts"] == []
     assert mine["on_the_way"] == mine["net"] > 0
+
+
+def test_playing_a_year_refreshes_the_ledger_with_no_manual_refresh(client, stripe_fake):
+    from tests.flow_data import november
+
+    create(client, A, name="TaskTide")
+    stripe_fake.balance_txns, stripe_fake.payouts = november()
+    stripe_fake.txn_customers = {t.txn_id: f"cus_{A}_Priya" for t in stripe_fake.balance_txns if t.category == "charge"}
+
+    assert as_visitor(client, A, "post", "/time-machine/runs", json=year()).status_code == 200  # no /ingest call
+
+    mine = as_visitor(client, A, "get", "/flow", params={"month": "2026-11"}).json()
+    assert mine["counts"]["charges"] > 0
