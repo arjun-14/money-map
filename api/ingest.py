@@ -38,13 +38,16 @@ def _customers(con, session: str | None) -> set[str]:
     return {r[0] for r in rows}
 
 
-def ingest(stripe, con, session: str | None = None, run_id: str | None = None) -> None:
+def ingest(
+    stripe, con, session: str | None = None, run_id: str | None = None, year_clock_id: str | None = None
+) -> None:
+    """SafePlate names its latest run. A visitor names the clock their year was played on, once it has been."""
     key = session or ""
     # Read everything from Stripe first, so a failed call leaves the old copy untouched.
     if session:
         txns = stripe.list_balance_transactions(only_customers=_customers(con, session))
         payouts = []  # Stripe pays out the whole account's balance, so a payout is not one app's
-        metrics = stripe.read_run_metrics(run_id) if run_id else RunMetrics([], [], [])
+        metrics = stripe.read_clock_metrics(year_clock_id) if year_clock_id else RunMetrics([], [], [])
     else:
         txns = stripe.list_balance_transactions(exclude_customers=_customers(con, None))
         payouts = stripe.list_payouts()

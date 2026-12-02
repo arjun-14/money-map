@@ -1,3 +1,4 @@
+import calendar
 import hashlib
 import hmac
 import json
@@ -57,6 +58,21 @@ def stripe_fee(amount: int) -> int:
     return round(amount * 0.029) + 30
 
 
+def renewals_between(anchor: int, start: int, end: int) -> list[int]:
+    """The sandbox's renewal times in (start, end] for a subscription begun at `anchor`: the same day and
+    time each month, or the month's last day when it has no such day."""
+    first = datetime.fromtimestamp(anchor, tz=timezone.utc)
+    found = []
+    for n in range(1, 40):
+        year, month = first.year + (first.month - 1 + n) // 12, (first.month - 1 + n) % 12 + 1
+        at = int(first.replace(year=year, month=month, day=min(first.day, calendar.monthrange(year, month)[1])).timestamp())
+        if at > end:
+            break
+        if at > start:
+            found.append(at)
+    return found
+
+
 RETRY_AFTER = 157_000  # seconds from the failed attempt to Stripe's next one: about 43.6 hours, as probed
 
 
@@ -65,15 +81,15 @@ class FakeRunCustomer:
     the invoice open after attempt 1 with a next attempt scheduled. A good card by then pays it
     (attempt 2); a card that still declines makes Stripe cancel the subscription."""
 
-    def __init__(self, name: str, interval: str, key: str | None = None):
+    def __init__(self, name: str, interval: str, key: str | None = None, anchor: int = DEC_1_2026):
         self.name, self.interval = name, interval
         self.key = key or name  # unique across visitors: ids must not collide in the one shared sandbox
-        self.time = DEC_1_2026
+        self.anchor = self.time = anchor
         self.card_declines = False
         self.status = "active"
         self.canceled_at: int | None = None
         self.invoices: list[RunInvoice] = []
-        self._bill(DEC_1_2026)
+        self._bill(anchor)
 
     def _paid(self, index: int, at: int, amount: int, attempts: int) -> RunInvoice:
         fee = stripe_fee(amount)
@@ -98,7 +114,8 @@ class FakeRunCustomer:
             self.invoices[-1] = self._paid(len(self.invoices) - 1, last.billed_at, last.amount, 2)
 
     def advance(self, to: int) -> None:
-        for boundary in month_starts_between(self.time, to):
+        assert to > self.time, "Stripe never moves a test clock backwards"
+        for boundary in renewals_between(self.anchor, self.time, to):
             self._retry_due(boundary)
             if self.status == "active" and self.interval == "month":
                 self._bill(boundary)
@@ -125,6 +142,8 @@ class FakeStripe:
         self.checkouts: list[dict] = []
         self.first_clocks: dict[str, FakeFirstClock] = {}  # only the ones that still exist, by clock id
         self.first_clocks_made = 0
+        self.run_customers: dict[str, FakeRunCustomer] = {}
+        self.advances: list[tuple[str, int]] = []  # every move of a first customer's clock
         self.deleted_runs: list[str] = []
         self.balance_txns: list[BalanceTxn] = []
         self.app_catalogs: dict[str, PlanCatalog] = {}
@@ -196,8 +215,6 @@ class FakeStripe:
     # Scenario runs: one test clock per customer lane.
     def create_run_clocks(self, run_id: str, lanes: list[dict], session: str | None = None) -> list[RunLane]:
         self.run_sessions.append(session)
-        if getattr(self, "run_customers", None) is None:
-            self.run_customers = {}
         self.customer_runs = getattr(self, "customer_runs", {})
         if session is None:  # "the latest run" is SafePlate's: visitors' runs are always asked for by id
             self.latest_run = run_id
@@ -209,11 +226,17 @@ class FakeStripe:
             handles.append(RunLane(lane["name"], lane["interval"], f"clock_{key}", f"cus_{key}", f"sub_{key}"))
         return handles
 
-    def apply_card_fail(self, customer_id: str) -> None:
-        self.run_customers[customer_id].card_declines = True
+    def apply_card_fail(self, customer_id: str, subscription_id: str | None = None) -> None:
+        self._set_card(customer_id, subscription_id, declines=True)
 
-    def apply_good_card(self, customer_id: str) -> None:
-        self.run_customers[customer_id].card_declines = False
+    def apply_good_card(self, customer_id: str, subscription_id: str | None = None) -> None:
+        self._set_card(customer_id, subscription_id, declines=False)
+
+    def _set_card(self, customer_id: str, subscription_id: str | None, declines: bool) -> None:
+        # Checkout saved the first customer's card on their Subscription, which wins over the Customer's.
+        if customer_id.startswith("cus_first_") and subscription_id is None:
+            return
+        self.run_customers[customer_id].card_declines = declines
 
     def next_retry_at(self, customer_id: str) -> int:
         return self.run_customers[customer_id].invoices[-1].next_attempt_at
@@ -224,14 +247,21 @@ class FakeStripe:
 
     def read_run_metrics(self, run_id: str | None = None) -> RunMetrics:
         """One run's subscriptions and invoices (the latest when none is named), shaped like the real gateway's."""
-        subscriptions, invoices, lines = [], [], []
         run_id = run_id or getattr(self, "latest_run", None)
-        for customer_id, c in (getattr(self, "run_customers", None) or {}).items():
-            if getattr(self, "customer_runs", {}).get(customer_id) != run_id:
-                continue
+        return self._metrics_of(
+            [i for i, r in getattr(self, "customer_runs", {}).items() if r == run_id]
+        )
+
+    def read_clock_metrics(self, clock_id: str) -> RunMetrics:
+        return self._metrics_of([self.first_clocks[clock_id].customer_id])
+
+    def _metrics_of(self, customer_ids: list[str]) -> RunMetrics:
+        subscriptions, invoices, lines = [], [], []
+        for customer_id in customer_ids:
+            c = self.run_customers[customer_id]
             subscriptions.append(MetricSubscription(
                 f"sub_{c.key}", customer_id, c.name, c.status, c.interval, PRICE[c.interval], "usd",
-                DEC_1_2026, c.canceled_at, c.time,
+                c.anchor, c.canceled_at, c.time,
             ))
             for inv in c.invoices:
                 paid = inv.status == "paid"
@@ -249,6 +279,12 @@ class FakeStripe:
             self.upgrade_clock_time = frozen_time
             return
         customer.advance(frozen_time)
+        if clock_id in self.first_clocks:
+            self.first_clocks[clock_id].frozen_time = frozen_time
+            self.advances.append((clock_id, frozen_time))
+
+    def run_clock_time(self, clock_id: str) -> int:
+        return self.first_clocks[clock_id].frozen_time
 
     def run_clock_ready(self, clock_id: str) -> bool:
         return True
@@ -319,19 +355,27 @@ class FakeStripe:
         return [c for c in self.first_clocks.values() if c.session == session]
 
     def pay(self, session_id: str, checkout: int = -1) -> None:
-        """The visitor pays one of the opened checkouts (the latest unless said otherwise)."""
+        """The visitor pays one of the opened checkouts (the latest unless said otherwise). Stripe makes the
+        subscription and its first invoice on the customer's clock."""
         opened = self.checkouts[checkout]
         number = opened["customer"].rsplit("_", 1)[1]
+        interval = "year" if "_year_" in opened["price_id"] else "month"
+        clock = next((c for c in self.first_clocks.values() if c.customer_id == opened["customer"]), None)
+        if clock:
+            self.run_customers[opened["customer"]] = FakeRunCustomer(
+                "Priya", interval, opened["customer"], anchor=clock.frozen_time
+            )
         self.payments[session_id] = PaymentDetails(
             session_id=session_id, payment_intent_id=f"pi_{number}", customer_name="Priya",
             customer_email="priya@example.com", card_brand="visa", card_last4="4242", currency="usd",
-            interval="month", gross=900, fee=56, net=844, paid_at=self.clock_time, available_on=self.clock_time,
+            interval=interval, gross=PRICE[interval], fee=stripe_fee(PRICE[interval]),
+            net=PRICE[interval] - stripe_fee(PRICE[interval]), paid_at=self.clock_time, available_on=self.clock_time,
             session=opened["session"], customer_id=opened["customer"], subscription_id=f"sub_first_{number}",
         )
 
     def read_first_customer(self, customer_id: str) -> FirstClock | None:
         found = next((c for c in self.first_clocks.values() if c.customer_id == customer_id), None)
-        return FirstClock(found.clock_id, found.created, found.frozen_time) if found else None
+        return FirstClock(found.clock_id, found.created, found.created) if found else None
 
     def delete_older_first_clocks(self, session: str, keep_clock_id: str) -> None:
         kept = self.first_clocks[keep_clock_id]

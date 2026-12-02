@@ -1,321 +1,143 @@
-import { expect, test, type Cookie, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-import { YEAR_DONE, createExampleApp, playYear, wakeApi } from "./helpers";
+import { createExampleApp, firstClocksOf, onClock, payFirstDollar, playYear, sessionOf, stripeList, usd, wakeApi } from "./helpers";
 
-// A year is 11 real clock advances on 3 Stripe test clocks: allow minutes, not seconds.
-test.setTimeout(8 * 60_000);
+// Real sandbox: a year is 11 real advances of the first customer's test clock, so allow minutes. The rules behind
+// the screen (events, resuming, replaying) are covered by pytest and vitest; these check what only Stripe can show.
+test.setTimeout(10 * 60_000);
 
 test.beforeAll(async ({ request }) => wakeApi(request));
 
-/** The tests in this group share one example app. A visitor may play 3 years an hour, so there are two groups. */
-function onOwnApp() {
-  let cookies: Cookie[] = [];
-  test.beforeAll(async ({ browser }) => {
-    const context = await browser.newContext();
-    await createExampleApp(await context.newPage());
-    cookies = await context.cookies();
-    await context.close();
-  });
-  test.beforeEach(async ({ context }) => context.addCookies(cookies));
+const cells = (page: Page) => page.getByRole("group", { name: /, 12 billing periods$/ }).getByRole("button");
+
+type Charge = { status: string; amount: number; balance_transaction: { fee: number; net: number } };
+
+/** What Stripe holds for this visitor's paying customer: their clock, invoices and successful charges. */
+function stripeYear(session: string) {
+  const [clock, ...others] = firstClocksOf(session);
+  expect(others).toEqual([]);
+  const { customers, subscriptions, invoices } = onClock(clock.id);
+  const charges = stripeList<Charge>("charges", "list", "--customer", customers[0].id, "--expand", "data.balance_transaction")
+    .filter((c) => c.status === "succeeded");
+  return { clock, customers, subscriptions, invoices: invoices.sort((a, b) => a.created - b.created), charges };
 }
 
-const lane = (page: Page, name: string) => page.getByRole("group", { name: `${name}, 12 months` });
-
-// A finished year as the API returns it, so the screen's states can be checked without a 5 minute Stripe run.
-function savedRun(status: "done" | "failed") {
-  const month = (m: number, s: string, amount = 0, fee = 0, attempts = 1) => ({
-    month: m, status: s, amount, fee, net: amount - fee, currency: "usd", attempts: amount ? attempts : 0,
-  });
-  const priya = Array.from({ length: 12 }, (_, m) => (m <= 10 ? month(m, "paid", 900, 56) : month(m, "cancelled")));
-  const marco = Array.from({ length: 12 }, (_, m) => (m === 0 ? month(m, "paid", 9000, 291) : month(m, "covered")));
-  const lena = Array.from({ length: 12 }, (_, m) =>
-    m < 8 ? month(m, "paid", 900, 56) : m === 8 ? { ...month(m, "failed", 900), attempts: 4 } : month(m, "cancelled"),
-  );
-  return {
-    run_id: "saved01", status, error: status === "failed" ? "Stripe is down" : null,
-    lanes: [
-      { name: "Priya", interval: "month", events: [{ month: 10, type: "cancel" }], months: priya },
-      { name: "Marco", interval: "year", events: [], months: marco },
-      { name: "Lena", interval: "month", events: [{ month: 8, type: "fail" }], months: lena },
-    ],
-    totals: { charged: 26100, fees: 1355, refunds: 0, keep: 24745, currency: "usd" },
-    by_customer: [
-      { name: "Priya", plan: "month", charged: 9900, fees: 616, keep: 9284 },
-      { name: "Marco", plan: "year", charged: 9000, fees: 291, keep: 8709 },
-      { name: "Lena", plan: "month", charged: 7200, fees: 448, keep: 6752 },
-    ],
-  };
+async function expectTotalsToMatch(page: Page, charges: Charge[]) {
+  const charged = charges.reduce((s, c) => s + c.amount, 0);
+  const fees = charges.reduce((s, c) => s + c.balance_transaction.fee, 0);
+  await expect(page.getByTestId("total-charged")).toHaveText(usd(charged));
+  await expect(page.getByTestId("total-fees")).toHaveText(fees ? usd(-fees) : "−$0.00");
+  await expect(page.getByTestId("total-keep")).toHaveText(usd(charged - fees));
 }
 
-async function openWithSavedRun(page: Page, status: "done" | "failed" = "done") {
-  await page.route("**/api/time-machine/runs/latest", (route) => route.fulfill({ json: savedRun(status) }));
+const dayOf = (unix: number) => new Date(unix * 1000).getUTCDate();
+
+test("a monthly first customer: nothing before paying, then 12 invoices on their day, and a replay that moves nothing", async ({ page, context }) => {
+  await createExampleApp(page);
   await page.goto("/time-machine");
-  await expect(page.getByTestId("sandbox-date")).toHaveText(status === "done" ? "Nov 1, 2027" : "Nov 1, 2027");
-}
+  await expect(page.getByTestId("no-first-customer")).toContainText("Pay your first dollar first");
+  await expect(page.getByTestId("no-first-customer").getByRole("link", { name: "Your first dollar" })).toHaveAttribute("href", "/pricing");
 
-test.describe("first app", () => {
-  onOwnApp();
+  await payFirstDollar(page, "Mona Month");
+  await page.goto("/time-machine");
+  await expect(cells(page)).toHaveCount(12);
+  await expect(cells(page).first()).toHaveAttribute("aria-label", /^Mona Month, \w{3} \d+: paid at checkout$/);
+  await expect(page.getByTestId("lane-summary")).toHaveText("Not played yet");
+  await expect(page.getByTestId("total-charged")).toHaveText("$9.00");
+  const before = stripeYear(await sessionOf(context));
+  expect(before.invoices).toHaveLength(1);
 
-  test("a plain year: 12 invoices for a monthly customer, 1 for a yearly one, totals add up", async ({ page }) => {
-    await page.goto("/time-machine");
-    await page.getByRole("button", { name: "Clear events" }).click();
-    await page.getByRole("group", { name: "Marco plan" }).getByRole("button", { name: /Yearly/ }).click();
+  await playYear(page);
 
-    await playYear(page);
+  await expect(page.getByTestId("lane-summary")).toHaveText("12 invoices");
+  const after = stripeYear(await sessionOf(context));
+  // No second charge for the first period, no second subscription, and every renewal on the checkout day.
+  expect(after.subscriptions).toHaveLength(1);
+  expect(after.invoices).toHaveLength(12);
+  expect(after.invoices[0].id).toBe(before.invoices[0].id);
+  const anchor = dayOf(after.invoices[0].created);
+  for (const invoice of after.invoices) {
+    const monthLength = new Date(Date.UTC(new Date(invoice.created * 1000).getUTCFullYear(), new Date(invoice.created * 1000).getUTCMonth() + 1, 0)).getUTCDate();
+    expect(dayOf(invoice.created)).toBe(Math.min(anchor, monthLength));
+  }
+  await expectTotalsToMatch(page, after.charges);
+  await page.screenshot({ path: "e2e/results/time-machine-played.png", fullPage: true });
 
-    await expect(page.getByTestId("lane-summary-Priya")).toContainText("12 invoices");
-    await expect(page.getByTestId("lane-summary-Marco")).toContainText("1 invoice");
-    // $9 x 12 twice + $90 once, less 56c x 24 and 291c in fees (2.9% + 30c).
-    await expect(page.getByTestId("total-charged")).toHaveText("$306.00");
-    await expect(page.getByTestId("total-fees")).toHaveText("−$16.35");
-    await expect(page.getByTestId("total-keep")).toHaveText("$289.65");
-    await expect(lane(page, "Marco").getByRole("button", { name: /Jan: covered/ })).toBeVisible();
-  });
+  const date = await page.getByTestId("sandbox-date").textContent();
+  await page.getByRole("button", { name: "Play again" }).click();
+  await expect(page.getByTestId("sandbox-date")).not.toHaveText(date!); // replaying from the checkout day
+  await expect(page.getByTestId("sandbox-date")).toHaveText(date!, { timeout: 15_000 });
+  await page.reload();
+  await expect(page.getByTestId("sandbox-date")).toHaveText(date!);
+  expect(stripeYear(await sessionOf(context)).clock.frozen_time).toBe(after.clock.frozen_time);
 
-  test("a failing card and a cancellation play out on real clocks, and a reload replays them", async ({ page }) => {
-    await page.goto("/time-machine");
-    await page.getByRole("button", { name: "Clear events" }).click();
-
-    // Click an event, then a month; click a placed event (nothing selected) to remove it.
-    await page.getByRole("button", { name: /^Card fails(?!, then)/ }).click();
-    await lane(page, "Lena").getByRole("button", { name: /Aug/ }).click();
-    await lane(page, "Priya").getByRole("button", { name: /Mar/ }).click();
-    await page.getByRole("button", { name: "Done" }).click();
-    await lane(page, "Priya").getByRole("button", { name: /Mar/ }).click();
-    await expect(lane(page, "Priya").getByRole("button", { name: /Mar: Card fails/ })).toHaveCount(0);
-    await page.getByRole("button", { name: /^Cancel/ }).click();
-    await lane(page, "Priya").getByRole("button", { name: /Oct/ }).click();
-    await page.getByRole("button", { name: "Done" }).click();
-    await expect(page.getByText("Lena: the renewal is charged to a test card that declines")).toBeVisible();
-
-    await playYear(page);
-
-    await expect(lane(page, "Lena").getByRole("button", { name: /Aug: payment failed/ })).toBeVisible();
-    await expect(lane(page, "Lena").getByRole("button", { name: /Sep: subscription cancelled/ })).toBeVisible();
-    await expect(page.getByTestId("lane-summary-Lena")).toContainText("card declined");
-    await expect(lane(page, "Priya").getByRole("button", { name: /Oct: paid/ })).toBeVisible();
-    await expect(lane(page, "Priya").getByRole("button", { name: /Nov: subscription cancelled/ })).toBeVisible();
-    // Lena pays Dec to Jul only: 8 x $9.
-    await expect(page.getByTestId("customer-row-Lena")).toContainText("$72.00");
-
-    await page.reload();
-    await expect(page.getByTestId("sandbox-date")).toHaveText(YEAR_DONE);
-    await expect(lane(page, "Lena").getByRole("button", { name: /Aug: payment failed/ })).toBeVisible();
-  });
+  await page.getByRole("button", { name: "Toggle light and dark mode" }).click();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  await page.screenshot({ path: "e2e/results/time-machine-dark.png", fullPage: true });
 });
 
-test.describe("second app", () => {
-  onOwnApp();
+test("a yearly first customer: a card cannot fail, cancel can be placed, and only the checkout invoice is made", async ({ page, context }) => {
+  await createExampleApp(page);
+  await payFirstDollar(page, "Yara Year", "yearly");
+  await page.goto("/time-machine");
 
-  test("a card that fails and then recovers is paid after a retry on real clocks, and later months bill normally", async ({ page }) => {
-    await page.goto("/time-machine");
-    await page.getByRole("button", { name: "Clear events" }).click();
-    await page.getByRole("group", { name: "Marco plan" }).getByRole("button", { name: /Yearly/ }).click();
-    await page.getByRole("button", { name: /^Card fails, then recovers/ }).click();
-    await lane(page, "Lena").getByRole("button", { name: /, Mar:/ }).click();
-    await page.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: /^Card fails(?!, then)/ }).click();
+  await cells(page).nth(3).hover();
+  await expect(page.getByTestId("tip-3")).toHaveCSS("opacity", "1");
+  await cells(page).nth(3).click({ force: true }); // aria-disabled: a finger can still tap it
+  await expect(page.getByTestId("banner")).toContainText("Yearly customers pay once up front");
+  await page.getByRole("button", { name: /^Cancel/ }).click();
+  await cells(page).nth(10).click();
+  await expect(page.getByText("Yara Year: cancel the Subscription")).toBeVisible();
 
-    await playYear(page);
+  await playYear(page);
 
-    await expect(lane(page, "Lena").getByRole("button", { name: /, Mar: paid after a retry/ })).toBeVisible();
-    await expect(lane(page, "Lena").getByRole("button", { name: /, Apr: paid$/ })).toBeVisible();
-    await expect(lane(page, "Lena").getByRole("button", { name: /, Nov: paid$/ })).toBeVisible();
-    await expect(page.getByTestId("lane-summary-Lena")).toContainText("12 invoices");
-    // Every month ends up paid, so the totals equal a plain year: $306.00 charged, $16.35 in fees.
-    await expect(page.getByTestId("customer-row-Lena")).toContainText("$108.00");
-    await expect(page.getByTestId("total-charged")).toHaveText("$306.00");
-    await expect(page.getByTestId("total-fees")).toHaveText("−$16.35");
-  });
+  await expect(page.getByTestId("lane-summary")).toHaveText("1 invoice");
+  await expect(cells(page).nth(3)).toHaveAttribute("aria-label", /covered by a yearly payment/);
+  await expect(cells(page).nth(11)).toHaveAttribute("aria-label", /subscription cancelled/);
+  const year = stripeYear(await sessionOf(context));
+  expect(year.invoices).toHaveLength(1);
+  await expectTotalsToMatch(page, year.charges);
+});
 
-  test("a second tab opened mid-run follows the same run instead of starting another", async ({ page, context }) => {
-    await page.goto("/time-machine");
-    await page.getByRole("button", { name: "Clear events" }).click();
-    await page.getByRole("button", { name: /^Play the year$|^Play again$/ }).click();
-    await expect(page.getByRole("button", { name: "Playing…" })).toBeVisible();
+test("a card that recovers is paid by Stripe's retry, and one that fails ends the subscription", async ({ page }) => {
+  await createExampleApp(page);
+  await payFirstDollar(page, "Cara Card");
+  await page.goto("/time-machine");
+  await page.getByRole("button", { name: /^Card fails, then recovers/ }).click();
+  await cells(page).nth(3).click();
+  await page.getByRole("button", { name: /^Card fails(?!, then)/ }).click();
+  await cells(page).nth(8).click();
 
-    const other = await context.newPage();
-    await other.goto("/time-machine");
+  await playYear(page);
 
-    await expect(other.getByRole("button", { name: "Playing…" })).toBeDisabled();
-    await expect(other.getByTestId("sandbox-date")).toHaveText(YEAR_DONE, { timeout: 7 * 60_000 });
-    await expect(page.getByTestId("sandbox-date")).toHaveText(YEAR_DONE);
-  });
+  await expect(cells(page).nth(3)).toHaveAttribute("aria-label", /paid after a retry/);
+  await expect(cells(page).nth(4)).toHaveAttribute("aria-label", /: paid$/);
+  await expect(cells(page).nth(8)).toHaveAttribute("aria-label", /payment failed/);
+  await expect(cells(page).nth(9)).toHaveAttribute("aria-label", /subscription cancelled/);
+  await expect(page.getByTestId("total-charged")).toHaveText("$72.00"); // 8 x $9: checkout to the eighth billing day
+});
 
-  test("Clear events resets the builder: no events, no results, sandbox date back to the start", async ({ page }) => {
-    await page.goto("/time-machine");
-    await expect(page.getByRole("button", { name: "Clear events" })).toBeEnabled();
-    await page.getByRole("button", { name: "Clear events" }).click(); // the page restores the last run's events
-    await page.getByRole("button", { name: /^Card fails(?!, then)/ }).click();
-    await lane(page, "Lena").getByRole("button", { name: /, Aug:/ }).click();
-    await page.getByRole("button", { name: "Done" }).click();
-    await expect(page.getByText("Lena: the renewal is charged to a test card that declines")).toBeVisible();
+test("a year that stopped early keeps its events and offers to carry on", async ({ page }) => {
+  await createExampleApp(page);
+  const periods = Array.from({ length: 12 }, (_, m) => Date.UTC(2026, 11 + m, 14, 12) / 1000);
+  const month = (m: number) => ({ month: m, status: "paid", amount: 900, fee: 56, net: 844, currency: "usd", attempts: 1 });
+  await page.route("**/api/time-machine/first-customer", (route) =>
+    route.fulfill({ json: { name: "Priya", interval: "month", amount: 900, fee: 56, net: 844, currency: "usd", periods } }),
+  );
+  await page.route("**/api/time-machine/runs/latest", (route) =>
+    route.fulfill({
+      json: {
+        run_id: "saved01", status: "failed", error: "Stripe is down", periods,
+        lanes: [{ name: "Priya", interval: "month", events: [{ month: 8, type: "cancel" }], months: [month(0), month(1)] }],
+      },
+    }),
+  );
+  await page.goto("/time-machine");
 
-    await page.getByRole("button", { name: "Clear events" }).click();
-
-    await expect(page.getByText("Only regular renewals")).toBeVisible();
-    await expect(lane(page, "Lena").getByRole("button", { name: /Aug: not played yet/ })).toBeVisible();
-    await expect(page.getByTestId("sandbox-date")).toHaveText("Dec 1, 2026");
-    await expect(page.getByTestId("total-charged")).toHaveText("$0.00");
-    await expect(page.getByTestId("lane-summary-Priya")).toHaveText("Not played yet");
-    await expect(page.getByRole("button", { name: "Play the year" })).toBeVisible();
-  });
-
-  test("Card fails cannot be placed on a yearly lane, and switching a lane to Yearly drops its failure", async ({ page }) => {
-    await page.goto("/time-machine");
-    await expect(page.getByRole("button", { name: "Clear events" })).toBeEnabled();
-    await page.getByRole("button", { name: "Clear events" }).click();
-    await page.getByRole("group", { name: "Marco plan" }).getByRole("button", { name: /Yearly/ }).click();
-
-    await page.getByRole("button", { name: /^Card fails(?!, then)/ }).click();
-    await lane(page, "Marco").getByRole("button", { name: /, Mar:/ }).click({ force: true }); // yearly: refused (aria-disabled)
-    await lane(page, "Lena").getByRole("button", { name: /, Mar:/ }).click(); // monthly: placed
-    await page.getByRole("button", { name: "Done" }).click();
-    await expect(lane(page, "Marco").getByRole("button", { name: /, Mar: not played yet/ })).toBeVisible();
-    await expect(lane(page, "Lena").getByRole("button", { name: /, Mar: Card fails/ })).toBeVisible();
-
-    await page.getByRole("group", { name: "Lena plan" }).getByRole("button", { name: /Yearly/ }).click();
-
-    await expect(lane(page, "Lena").getByRole("button", { name: /, Mar: not played yet/ })).toBeVisible();
-    await expect(page.getByText("Only regular renewals")).toBeVisible();
-  });
-
-  test("the legend lists every state a year can produce, including a payment recovered by a retry", async ({ page }) => {
-    await page.goto("/time-machine");
-    await expect(page.getByText("Subscription cancelled")).toBeVisible();
-    await expect(page.getByText("Paid after a retry")).toBeVisible();
-  });
-
-  test("Card fails, then recovers can be placed on a monthly lane and removed again", async ({ page }) => {
-    await page.goto("/time-machine");
-    await expect(page.getByRole("button", { name: "Clear events" })).toBeEnabled();
-    await page.getByRole("button", { name: "Clear events" }).click();
-    await page.getByRole("group", { name: "Lena plan" }).getByRole("button", { name: /Monthly/ }).click();
-    const mar = lane(page, "Lena").getByRole("button", { name: /, Mar:/ });
-
-    await page.getByRole("button", { name: /^Card fails, then recovers/ }).click();
-    await mar.click();
-
-    await expect(mar).toHaveAttribute("aria-label", /Mar: Card fails, then recovers/);
-    await expect(page.getByText("Lena: the renewal is declined, then Stripe retries about two days later")).toBeVisible();
-    await mar.click();
-    await expect(mar).toHaveAttribute("aria-label", /Mar: not played yet/);
-    await expect(page.getByText("Only regular renewals")).toBeVisible();
-  });
-
-  test("Card fails, then recovers is blocked on a yearly lane with the same explanation, and dropped when a lane goes yearly", async ({ page }) => {
-    const reason = "Yearly customers pay once up front, so a card can't fail this year.";
-    await page.goto("/time-machine");
-    await expect(page.getByRole("button", { name: "Clear events" })).toBeEnabled();
-    await page.getByRole("button", { name: "Clear events" }).click();
-    await page.getByRole("group", { name: "Marco plan" }).getByRole("button", { name: /Yearly/ }).click();
-    await page.getByRole("button", { name: /^Card fails, then recovers/ }).click();
-
-    await lane(page, "Marco").getByRole("button", { name: /, Mar:/ }).hover();
-    await expect(page.getByTestId("tip-Marco-3")).toHaveCSS("opacity", "1");
-    await lane(page, "Marco").getByRole("button", { name: /, Mar:/ }).click({ force: true });
-    await expect(page.getByTestId("banner")).toContainText(reason);
-    await expect(lane(page, "Marco").getByRole("button", { name: /, Mar: not played yet/ })).toBeVisible();
-
-    await lane(page, "Lena").getByRole("button", { name: /, Mar:/ }).click();
-    await page.getByRole("group", { name: "Lena plan" }).getByRole("button", { name: /Yearly/ }).click();
-    await expect(lane(page, "Lena").getByRole("button", { name: /, Mar: not played yet/ })).toBeVisible();
-  });
-
-  test("a month paid after a retry shows as its own state in a saved year", async ({ page }) => {
-    const run = savedRun("done");
-    run.lanes[0].events = [{ month: 3, type: "recover" }];
-    run.lanes[0].months = run.lanes[0].months.map((m) => (m.month === 3 ? { ...m, attempts: 2 } : m));
-    await page.route("**/api/time-machine/runs/latest", (route) => route.fulfill({ json: run }));
-    await page.goto("/time-machine");
-    await expect(page.getByTestId("sandbox-date")).toHaveText("Nov 1, 2027");
-
-    await expect(lane(page, "Priya").getByRole("button", { name: /, Mar: paid after a retry \(Card fails, then recovers\)/ })).toBeVisible();
-    await expect(lane(page, "Priya").getByRole("button", { name: /, Apr: paid$/ })).toBeVisible();
-  });
-
-  test("hovering a yearly lane with Card fails selected explains why it cannot be placed", async ({ page }) => {
-    const reason = "Yearly customers pay once up front, so a card can't fail this year.";
-    await page.goto("/time-machine");
-    await expect(page.getByRole("button", { name: "Clear events" })).toBeEnabled();
-    await page.getByRole("button", { name: "Clear events" }).click(); // a played year would lock the builder
-    await page.getByRole("group", { name: "Marco plan" }).getByRole("button", { name: /Yearly/ }).click();
-    await page.getByRole("group", { name: "Lena plan" }).getByRole("button", { name: /Monthly/ }).click();
-    const tip = (name: string) => page.getByTestId(`tip-${name}-3`); // month 3 is March
-
-    // Not selected: no explanation, the cell is just a cell.
-    await lane(page, "Marco").getByRole("button", { name: /, Mar:/ }).hover();
-    await expect(tip("Marco")).toHaveCount(0);
-
-    await page.getByRole("button", { name: /^Card fails(?!, then)/ }).click();
-    await lane(page, "Marco").getByRole("button", { name: /, Mar:/ }).hover();
-    await expect(tip("Marco")).toHaveCSS("opacity", "1");
-    await expect(lane(page, "Marco").getByRole("button", { name: /, Mar:/ })).toHaveAttribute("aria-disabled", "true");
-
-    // A monthly lane accepts it, so there is nothing to explain.
-    await lane(page, "Lena").getByRole("button", { name: /, Mar:/ }).hover();
-    await expect(tip("Lena")).toHaveCount(0);
-
-    // No hover on touch screens: clicking the blocked cell says it in the banner too.
-    // force: Playwright treats aria-disabled as unclickable, but a real finger can still tap it.
-    await lane(page, "Marco").getByRole("button", { name: /, Mar:/ }).click({ force: true });
-    await expect(page.getByText(reason).first()).toBeVisible();
-    await expect(page.getByTestId("banner")).toContainText(reason);
-  });
-
-  test("clicking a placed event again with the same event selected removes it", async ({ page }) => {
-    await page.goto("/time-machine");
-    await expect(page.getByRole("button", { name: "Clear events" })).toBeEnabled();
-    await page.getByRole("button", { name: "Clear events" }).click();
-    const aug = lane(page, "Lena").getByRole("button", { name: /, Aug:/ });
-
-    await page.getByRole("button", { name: /^Card fails(?!, then)/ }).click();
-    await aug.click();
-    await expect(aug).toHaveAttribute("aria-label", /Aug: Card fails/);
-    await aug.click();
-
-    await expect(aug).toHaveAttribute("aria-label", /Aug: not played yet/);
-    await expect(page.getByText("Only regular renewals")).toBeVisible();
-  });
-
-
-  test("once a year has played the builder is read-only and Clear events is the only way back", async ({ page }) => {
-    await openWithSavedRun(page);
-    const cells = lane(page, "Priya").getByRole("button");
-
-    // Every cell, event button and plan switch is disabled; results stay readable.
-    for (let i = 0; i < 12; i++) await expect(cells.nth(i)).toBeDisabled();
-    await expect(page.getByRole("button", { name: /^Card fails(?!, then)/ })).toBeDisabled();
-    await expect(page.getByRole("button", { name: /^Cancel/ })).toBeDisabled();
-    await expect(page.getByRole("group", { name: "Marco plan" }).getByRole("button", { name: /Monthly/ })).toBeDisabled();
-    await expect(page.getByTestId("banner")).toContainText("Clear events");
-    await expect(page.getByTestId("total-charged")).toHaveText("$261.00");
-    await expect(lane(page, "Lena").getByRole("button", { name: /, Aug: payment failed/ })).toBeVisible();
-    // Clear events and Play again stay available.
-    await expect(page.getByRole("button", { name: "Clear events" })).toBeEnabled();
-    await expect(page.getByRole("button", { name: "Play again" })).toBeEnabled();
-
-    // A forced click on a locked cell changes nothing.
-    await lane(page, "Marco").getByRole("button", { name: /, Mar:/ }).click({ force: true });
-    await expect(lane(page, "Marco").getByRole("button", { name: /, Mar: covered/ })).toBeVisible();
-    await expect(page.getByTestId("total-charged")).toHaveText("$261.00");
-
-    await page.getByRole("button", { name: "Clear events" }).click();
-
-    // Cleared: a fresh builder you can edit again.
-    await expect(page.getByTestId("total-charged")).toHaveText("$0.00");
-    await expect(page.getByTestId("sandbox-date")).toHaveText("Dec 1, 2026");
-    await expect(cells.nth(3)).toBeEnabled();
-    await page.getByRole("button", { name: /^Cancel/ }).click();
-    await lane(page, "Priya").getByRole("button", { name: /, Mar:/ }).click();
-    await expect(lane(page, "Priya").getByRole("button", { name: /, Mar: Cancel/ })).toBeVisible();
-    await expect(page.getByText("Priya: cancel the Subscription")).toBeVisible();
-  });
-
-  test("a year that stopped early can still be edited and replayed", async ({ page }) => {
-    await openWithSavedRun(page, "failed");
-
-    await expect(page.getByRole("alert").filter({ hasText: "stopped early" })).toBeVisible();
-    await expect(lane(page, "Priya").getByRole("button").nth(3)).toBeEnabled();
-    await expect(page.getByRole("button", { name: /^Card fails(?!, then)/ })).toBeEnabled();
-  });
+  await expect(page.getByRole("alert").filter({ hasText: "stopped early" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Resume the year" })).toBeEnabled();
+  await expect(page.getByTestId("sandbox-date")).toHaveText("Jan 14, 2027");
+  await expect(page.getByRole("button", { name: /^Cancel/ })).toBeDisabled();
+  await expect(cells(page).nth(8)).toHaveAttribute("aria-label", "Priya, Aug 14: Cancel");
 });

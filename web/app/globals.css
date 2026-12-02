@@ -34,6 +34,8 @@
   --logo-coin: #4f46e5;
   --logo-coin-center: #ffffff;
   --cell-paid: #4f46e5;
+  --cell-checkout: #a7f3d0; /* the first period, paid on Your first dollar */
+  --cell-checkout-text: #065f46;
   --cell-covered: #a5b4fc;
   --cell-failed: #dc2626;
   --cell-failed-hatch: #fca5a5;
@@ -77,6 +79,8 @@
   --logo-coin: #a5b4fc;
   --logo-coin-center: #151b2b;
   --cell-paid: #818cf8;
+  --cell-checkout: #065f46;
+  --cell-checkout-text: #a7f3d0;
   --cell-covered: #5a60c8;
   --cell-failed: #f87171;
   --cell-failed-hatch: #7f1d1d;
@@ -127,6 +131,8 @@
   --color-dot-neutral: var(--dot-neutral);
   --color-dot-end: var(--dot-end);
   --color-cell-paid: var(--cell-paid);
+  --color-cell-checkout: var(--cell-checkout);
+  --color-cell-checkout-text: var(--cell-checkout-text);
   --color-cell-covered: var(--cell-covered);
   --color-cell-failed: var(--cell-failed);
   --color-cell-ring: var(--cell-ring);

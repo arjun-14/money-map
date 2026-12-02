@@ -5,7 +5,7 @@ from dataclasses import asdict, replace
 
 import stripe as stripe_lib
 from fastapi import Depends, FastAPI, HTTPException, Request
-from pydantic import BaseModel, Field, StrictInt
+from pydantic import BaseModel, Field, StrictInt, ValidationError
 
 import re
 
@@ -17,7 +17,7 @@ from api.flow import STEPS, FlowStore, build_models
 from api.ingest import ingest
 from api.metrics import MetricsStore
 from api.playground import PlaygroundStore
-from api.runs import RunStore, Scenario, new_run_id, play_year
+from api.runs import MONTHS, Lane, RunStore, Scenario, new_run_id, period_start, play_first_year, play_year
 from api.gateway import PaymentNotFound, ProductNotSeeded
 from api.upgrades import (
     FIRST_DAY, LAST_DAY, AlreadyUpgraded, UpgradeStore, confirm_upgrade, new_upgrade_id, proration_date, public,
@@ -227,41 +227,127 @@ def create_app(
         year = original["year"] or original["month"] * 10
         return {"plans": [asdict(p) for p in set_prices(original["month"], year, session).plans]}
 
-    @app.post("/time-machine/runs")
-    def start_run(body: Scenario, session: str | None = Depends(current_session)):
-        scenario = body.model_dump()
-        run_id = new_run_id()
-        with start_lock:  # check and create together, so two quick clicks cannot both start
-            if runs.active_run_id(session):
-                raise HTTPException(status_code=409, detail="A year is already running. Wait for it to finish.")
-            if session and not run_limit.hit(session):
-                raise HTTPException(status_code=429, detail="That is enough years for now. Try again in a while.")
-            previous = runs.last_run_id(session)
-            runs.create(run_id, scenario, session)
-        if previous:
-            stripe.delete_run_clocks(previous)  # Deleting a clock deletes its customers too
-        def play_then_refresh() -> None:
-            play_year(stripe, runs, run_id, scenario, session=session)
+    def paid_first(session: str | None) -> tuple[FirstCustomer, dict] | None:
+        """The visitor's first customer with their real checkout invoice, as it was saved when they paid.
+        A lane's name is at most 30 characters."""
+        first = first_customers.get(session) if session else None
+        if first is None:
+            return None
+        row = con.cursor().execute(
+            "SELECT customer_name, interval, gross, fee, net, currency FROM payments WHERE subscription_id = ?",
+            [first.subscription_id],
+        ).fetchone()
+        if row is None:  # still being recorded
+            return None
+        name, interval, amount, fee, net, currency = row
+        name = (name or "").strip()[:30] or "First customer"
+        payment = {"name": name, "interval": interval, "amount": amount, "fee": fee, "net": net, "currency": currency}
+        return first, payment
+
+    def periods_of(first: FirstCustomer) -> list[int]:
+        return [period_start(first.anchor, n) for n in range(MONTHS)]
+
+    @app.get("/time-machine/first-customer")
+    def first_customer(session: str | None = Depends(current_session)):
+        found = paid_first(session)
+        if found is None:
+            raise HTTPException(status_code=404, detail="Pay your first dollar first.")
+        first, payment = found
+        return {**payment, "periods": periods_of(first)}
+
+    def play_then_refresh(play, session: str | None) -> None:
+        def job() -> None:
+            play()
             # The ledger screens read a copy of Stripe's data. Take a fresh copy now, or they show the year half played.
             try:
                 refresh_flow(session)
             except Exception as e:
                 print(f"Could not refresh after a run: {e}. Use POST /ingest to try again.")
 
-        run_executor(play_then_refresh)
+        run_executor(job)
+
+    def refuse_if_running(session: str | None) -> None:
+        if runs.active_run_id(session):
+            raise HTTPException(status_code=409, detail="A year is already running. Wait for it to finish.")
+
+    def refuse_over_limit(session: str) -> None:
+        if not run_limit.hit(session):
+            raise HTTPException(status_code=429, detail="That is enough years for now. Try again in a while.")
+
+    def start_first_year(body: Scenario, session: str) -> dict:
+        """One year per first customer, because their clock only moves forward: a finished one is handed
+        back to be replayed, and one that stopped is picked up with the events it started with."""
+        found = paid_first(session)
+        if found is None:
+            raise HTTPException(status_code=409, detail="Pay your first dollar first.")
+        first, payer = found
+        if len(body.lanes) != 1:
+            raise HTTPException(status_code=422, detail="Your year has one customer: your first one.")
+        try:
+            lane = Lane.model_validate(
+                {**body.lanes[0].model_dump(), "name": payer["name"], "interval": payer["interval"]}
+            )
+        except ValidationError as e:
+            raise HTTPException(status_code=422, detail=e.errors()[0]["msg"])
+        with start_lock:
+            refuse_if_running(session)
+            run_id = runs.last_run_id(session, first.customer_id)
+            if run_id and runs.get(run_id)["status"] == "done":
+                return {"run_id": run_id}
+            refuse_over_limit(session)
+            if run_id:
+                runs.reopen(run_id)
+            else:
+                run_id = new_run_id()
+                runs.create(run_id, {"lanes": [lane.model_dump()]}, session, first.customer_id)
+        scenario = runs.scenario_of(run_id)
+        play_then_refresh(lambda: play_first_year(stripe, runs, run_id, scenario, first), session)
         return {"run_id": run_id}
+
+    @app.post("/time-machine/runs")
+    def start_run(body: Scenario, session: str | None = Depends(current_session)):
+        if session:
+            return start_first_year(body, session)
+        if len(body.lanes) != 3:
+            raise HTTPException(status_code=422, detail="SafePlate's year has three customers.")
+        scenario = body.model_dump()
+        run_id = new_run_id()
+        with start_lock:  # check and create together, so two quick clicks cannot both start
+            refuse_if_running(None)
+            previous = runs.last_run_id()
+            runs.create(run_id, scenario)
+        if previous:
+            stripe.delete_run_clocks(previous)  # Deleting a clock deletes its customers too
+        play_then_refresh(lambda: play_year(stripe, runs, run_id, scenario), None)
+        return {"run_id": run_id}
+
+    def shown_run(run_id: str | None, session: str | None) -> dict | None:
+        """A run as its owner sees it. A visitor's belongs to their current first customer: an older one's is gone."""
+        if run_id is None or runs.session_of(run_id) != session:
+            return None
+        if not session:
+            return runs.get(run_id)
+        first = first_customers.get(session)
+        if first is None or runs.first_customer_of(run_id) != first.customer_id:
+            return None
+        return {**runs.get(run_id), "periods": periods_of(first)}
 
     @app.get("/time-machine/runs/latest")
     def latest_run(session: str | None = Depends(current_session)):
-        run_id = runs.last_run_id(session)
-        if run_id is None:
+        if session:
+            first = first_customers.get(session)
+            run_id = runs.last_run_id(session, first.customer_id) if first else None
+        else:
+            run_id = runs.last_run_id()
+        run = shown_run(run_id, session)
+        if run is None:
             raise HTTPException(status_code=404, detail="Nothing played yet")
-        return runs.get(run_id)
+        return run
 
     @app.get("/time-machine/runs/{run_id}")
     def get_run(run_id: str, session: str | None = Depends(current_session)):
-        run = runs.get(run_id)
-        if run is None or runs.session_of(run_id) != session:  # someone else's run reads as missing
+        run = shown_run(run_id, session)
+        if run is None:  # someone else's run reads as missing
             raise HTTPException(status_code=404, detail="Run not found")
         return run
 
@@ -352,7 +438,12 @@ def create_app(
     def refresh_flow(session: str | None = None) -> None:
         """Copy one app's Stripe data into DuckDB, then rebuild the dbt models over everything."""
         with ingest_lock:
-            ingest(stripe, con.cursor(), session, runs.last_run_id(session))
+            if session:
+                first = first_customers.get(session)
+                played = first and runs.last_run_id(session, first.customer_id)
+                ingest(stripe, con.cursor(), session, year_clock_id=first.clock_id if played else None)
+            else:
+                ingest(stripe, con.cursor(), None, runs.last_run_id())
             build_models(db_path)
 
     def refresh_at_start() -> None:

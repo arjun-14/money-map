@@ -24,14 +24,19 @@ export async function createExampleApp(page: Page) {
   await page.waitForURL(/\/pricing$/, { timeout: 60_000 });
 }
 
-export const YEAR_DONE = "Nov 1, 2027";
-
-/** Presses Play on the time machine and waits for Stripe to settle the whole year. */
+/** Presses Play on the time machine and waits for Stripe to settle the first customer's whole year. */
 export async function playYear(page: Page) {
-  await page.getByRole("button", { name: /^Play the year$|^Play again$/ }).click();
+  await page.getByRole("button", { name: "Play the year" }).click();
   await expect(page.getByRole("button", { name: "Playing…" })).toBeVisible();
-  await expect(page.getByTestId("sandbox-date")).toHaveText(YEAR_DONE, { timeout: 8 * 60_000 });
-  await expect(page.getByRole("button", { name: "Play again" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Play again" })).toBeVisible({ timeout: 8 * 60_000 });
+}
+
+/** Subscribes on Your first dollar with the test card: this makes the visitor's first customer. */
+export async function payFirstDollar(page: Page, name: string, plan: "monthly" | "yearly" = "monthly") {
+  await page.goto("/pricing");
+  await page.getByRole("button", { name: `Subscribe ${plan}` }).click();
+  await payWithTestCard(page, name);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(`${name} just subscribed`, { timeout: 30_000 });
 }
 
 export async function sessionOf(context: BrowserContext): Promise<string> {
@@ -55,15 +60,7 @@ export function stripeList<T>(...args: string[]): T[] {
   }
 }
 
-/** The customers one visitor's time machine years made: their test clocks carry the session in the name. */
-export function runCustomersOf(session: string): string[] {
-  return stripeList<{ id: string; name: string }>("test_helpers", "test_clocks", "list")
-    .filter((clock) => (clock.name ?? "").includes(`@${session} `))
-    .flatMap((clock) => stripeList<{ id: string }>("customers", "list", "--test-clock", clock.id))
-    .map((customer) => customer.id);
-}
-
-export type FirstClock = { id: string; name: string };
+export type FirstClock = { id: string; name: string; frozen_time: number };
 
 /** The test clocks holding one visitor's paying customer, as Stripe lists them. */
 export function firstClocksOf(session: string): FirstClock[] {
@@ -79,8 +76,13 @@ export function onClock(clockId: string) {
   return {
     customers,
     subscriptions: stripeList<{ id: string; test_clock: string; status: string }>("subscriptions", "list", "--customer", customer.id),
-    invoices: stripeList<{ id: string; test_clock: string; amount_paid: number }>("invoices", "list", "--customer", customer.id),
+    invoices: stripeList<{ id: string; test_clock: string; amount_paid: number; created: number; status: string }>("invoices", "list", "--customer", customer.id),
   };
+}
+
+/** The visitor's paying customer, found through the clock Stripe holds them on. Their year is theirs alone. */
+export function payersOf(session: string): string[] {
+  return firstClocksOf(session).flatMap((clock) => onClock(clock.id).customers).map((customer) => customer.id);
 }
 
 export function usd(cents: number): string {

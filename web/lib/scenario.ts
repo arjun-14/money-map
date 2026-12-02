@@ -1,4 +1,6 @@
-export type Cell = "paid" | "recovered" | "failed" | "pending" | "covered" | "cancelled" | "upcoming";
+import { shortDateUtc } from "./payment";
+
+export type Cell = "checkout" | "paid" | "recovered" | "failed" | "pending" | "covered" | "cancelled" | "upcoming";
 
 export type RunMonth = {
   month: number; // 0 is the signup month
@@ -12,9 +14,13 @@ export type RunMonth = {
 
 export const MONTHS = 12;
 
-/** One lane's twelve cells. A paid invoice that took more than one attempt was recovered by a retry. */
+/**
+ * The first customer's twelve cells. The first period was paid at checkout, so it shows before Play.
+ * A paid invoice that took more than one attempt was recovered by a retry.
+ */
 export function cellsFor(months: RunMonth[]): Cell[] {
   return Array.from({ length: MONTHS }, (_, i): Cell => {
+    if (i === 0) return "checkout";
     const saved = months.find((m) => m.month === i);
     if (!saved) return "upcoming";
     return saved.status === "paid" && saved.attempts > 1 ? "recovered" : saved.status;
@@ -48,27 +54,33 @@ export function clickCell(
   return [...rest, { lane, month, type: selected }];
 }
 
-/** Changing a lane's plan: a yearly lane cannot hold a declined-card event, so those are dropped. */
-export function switchPlan(events: PlacedEvent[], lane: number, interval: "month" | "year"): PlacedEvent[] {
-  return interval === "year" ? events.filter((e) => !(e.lane === lane && declinesCard(e.type))) : events;
+export type CheckoutPayment = { amount: number; fee: number; net: number; currency: string };
+
+/** The periods on screen: the checkout payment, then what has been saved. `upTo` limits them for a replay. */
+export function timeline(checkout: CheckoutPayment, saved: RunMonth[], upTo = MONTHS): RunMonth[] {
+  const { amount, fee, net, currency } = checkout;
+  const first = saved.find((m) => m.month === 0) ?? { month: 0, status: "paid", amount, fee, net, currency, attempts: 1 };
+  return [first, ...saved.filter((m) => m.month > 0 && m.month < upTo)];
 }
 
-const MONTH_NAMES = ["Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov"];
-
-/** Month labels for the grid: the run starts in December. */
-export const monthLabel = (month: number) => MONTH_NAMES[month];
+export function totalsOf(months: RunMonth[]): { charged: number; fees: number; keep: number } {
+  const paid = months.filter((m) => m.status === "paid");
+  const charged = paid.reduce((sum, m) => sum + m.amount, 0);
+  const fees = paid.reduce((sum, m) => sum + m.fee, 0);
+  return { charged, fees, keep: charged - fees };
+}
 
 export type LaneSpec = { name: string; interval: "month" | "year" };
 
-/** What Stripe will be asked to do for each placed event, in calendar order. */
-export function planSteps(lanes: LaneSpec[], events: PlacedEvent[]): { when: string; text: string }[] {
+/** What Stripe will be asked to do for each placed event, in date order. `periods` are the billing days. */
+export function planSteps(lanes: LaneSpec[], events: PlacedEvent[], periods: number[]): { when: string; text: string }[] {
   return [...events]
     .sort((a, b) => a.month - b.month || a.lane - b.lane)
     .map(({ lane, month, type }) => {
       const { name } = lanes[lane];
-      const when = monthLabel(month);
+      const when = shortDateUtc(periods[month]);
       if (type === "cancel") {
-        return { when, text: `${name}: cancel the Subscription after this month's renewal, so nothing renews after it.` };
+        return { when, text: `${name}: cancel the Subscription after this period's renewal, so nothing renews after it.` };
       }
       if (type === "recover") {
         return { when, text: `${name}: the renewal is declined, then Stripe retries about two days later and the retry succeeds with a good card.` };
@@ -77,12 +89,12 @@ export function planSteps(lanes: LaneSpec[], events: PlacedEvent[]): { when: str
     });
 }
 
-const DATE_LABELS = ["Dec 1, 2026", ...["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov"].map((m) => `${m} 1, 2027`)];
-
-/** The sandbox clock as shown on screen: the first of the latest month any lane has settled. */
-export function sandboxDate(months: RunMonth[]): string {
+/** The sandbox clock as shown on screen: the latest billing day Stripe has settled. */
+export function sandboxDate(months: RunMonth[], periods: number[]): string {
   const latest = months.reduce((max, m) => Math.max(max, m.month), 0);
-  return DATE_LABELS[latest];
+  return new Date(periods[latest] * 1000).toLocaleDateString("en-US", {
+    month: "short", day: "numeric", year: "numeric", timeZone: "UTC",
+  });
 }
 
 export type RunLane = { name: string; interval: "month" | "year"; events: { month: number; type: EventType }[]; months: RunMonth[] };
@@ -92,6 +104,7 @@ export type Run = {
   status: "running" | "done" | "failed" | "stalled";
   error: string | null;
   lanes: RunLane[];
-  totals: { charged: number; fees: number; refunds: number; keep: number; currency: string };
-  by_customer: { name: string; plan: "month" | "year"; charged: number; fees: number; keep: number }[];
+  periods: number[]; // when each of the twelve billing periods begins, unix seconds
 };
+
+export type FirstCustomer = CheckoutPayment & { name: string; interval: "month" | "year"; periods: number[] };

@@ -4,9 +4,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api.main import create_app
-from tests.conftest import WEBHOOK_SECRET
+from tests.conftest import WEBHOOK_SECRET, completed_event, deliver
 from tests.test_apps import A, B, create, get_as
-from tests.test_runs import plain_year
 
 
 def as_visitor(client, session, method, path, **kwargs):
@@ -57,18 +56,25 @@ def test_safeplate_refuses_a_visitors_price(client, stripe_fake):
 
 # Time machine
 
-def test_a_visitors_run_is_bought_at_their_own_prices_and_tagged_with_their_session(client, stripe_fake):
+def pay_first_dollar(client, stripe_fake, session, interval="month"):
+    """Checkout, pay, and the webhook that makes them the visitor's first customer."""
+    price = price_of(client, session, interval)
+    assert as_visitor(client, session, "post", "/checkout", json={"price_id": price}).status_code == 200
+    n = len(stripe_fake.checkouts)
+    stripe_fake.pay(f"cs_test_{n}")
+    assert deliver(client, completed_event(f"evt_paid_{n}", f"cs_test_{n}")).status_code == 200
+    return f"cus_first_{stripe_fake.first_clocks_made}"
+
+
+def first_year(*events) -> dict:
+    """The one lane a visitor plays. The server fills in who they are from their payment."""
+    return {"lanes": [{"name": "Priya", "interval": "month", "events": list(events)}]}
+
+
+def test_one_visitor_never_sees_anothers_run(client, stripe_fake):
     create(client, A, name="TaskTide")
-
-    started = as_visitor(client, A, "post", "/time-machine/runs", json=plain_year())
-
-    assert started.status_code == 200
-    assert stripe_fake.run_sessions == [A]
-
-
-def test_one_visitor_never_sees_anothers_run(client):
-    create(client, A, name="TaskTide")
-    run_id = as_visitor(client, A, "post", "/time-machine/runs", json=plain_year()).json()["run_id"]
+    pay_first_dollar(client, stripe_fake, A)
+    run_id = as_visitor(client, A, "post", "/time-machine/runs", json=first_year()).json()["run_id"]
 
     assert as_visitor(client, A, "get", f"/time-machine/runs/{run_id}").status_code == 200
     assert as_visitor(client, A, "get", "/time-machine/runs/latest").json()["run_id"] == run_id
@@ -76,18 +82,6 @@ def test_one_visitor_never_sees_anothers_run(client):
     assert as_visitor(client, B, "get", "/time-machine/runs/latest").status_code == 404
     assert as_visitor(client, None, "get", "/time-machine/runs/latest").status_code == 404
     assert as_visitor(client, None, "get", f"/time-machine/runs/{run_id}").status_code == 404
-
-
-def test_playing_again_deletes_only_your_own_previous_clocks(client, stripe_fake):
-    create(client, A, name="TaskTide")
-    create(client, B, name="Lumen")
-    a1 = as_visitor(client, A, "post", "/time-machine/runs", json=plain_year()).json()["run_id"]
-    b1 = as_visitor(client, B, "post", "/time-machine/runs", json=plain_year()).json()["run_id"]
-
-    as_visitor(client, A, "post", "/time-machine/runs", json=plain_year())
-
-    assert stripe_fake.deleted_runs == [a1]
-    assert b1 not in stripe_fake.deleted_runs
 
 
 def test_a_year_running_for_one_visitor_does_not_block_another(db_path, stripe_fake):
@@ -99,10 +93,12 @@ def test_a_year_running_for_one_visitor_does_not_block_another(db_path, stripe_f
     client = TestClient(app)
     create(client, A, name="TaskTide")
     create(client, B, name="Lumen")
+    pay_first_dollar(client, stripe_fake, A)
+    pay_first_dollar(client, stripe_fake, B)
 
-    first = as_visitor(client, A, "post", "/time-machine/runs", json=plain_year())
-    again = as_visitor(client, A, "post", "/time-machine/runs", json=plain_year())
-    other = as_visitor(client, B, "post", "/time-machine/runs", json=plain_year())
+    first = as_visitor(client, A, "post", "/time-machine/runs", json=first_year())
+    again = as_visitor(client, A, "post", "/time-machine/runs", json=first_year())
+    other = as_visitor(client, B, "post", "/time-machine/runs", json=first_year())
 
     assert first.status_code == 200
     assert again.status_code == 409

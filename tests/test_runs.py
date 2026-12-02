@@ -142,7 +142,7 @@ def test_an_invalid_scenario_is_rejected_before_any_clock_is_created(client, str
     response = client.post("/time-machine/runs", json=scenario)
 
     assert response.status_code == 422
-    assert not hasattr(stripe_fake, "run_customers")
+    assert stripe_fake.run_customers == {}
 
 
 from fastapi.testclient import TestClient

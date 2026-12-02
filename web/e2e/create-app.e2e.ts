@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 
-import { createApp, payWithTestCard, playYear, runCustomersOf, sessionOf, stripeList, usd } from "./helpers";
+import { createApp, payFirstDollar, payWithTestCard, payersOf, playYear, sessionOf, stripeList, usd } from "./helpers";
 
 // Real sandbox, real API. Every visitor here is a separate browser context, so they share nothing but Stripe.
 // Apps made by these tests are deleted by the nightly cleanup (or the lazy cleanup on the next create).
@@ -114,11 +114,11 @@ test("subscribe to a created app with the 4242 test card: its name, its price, a
 });
 
 // A whole year on a visitor's own app: the time machine, then every screen that reads it. The expected numbers come
-// from Stripe's own charges for this visitor's customers (found by their session in the clock names), not from the app.
+// from Stripe's own charges for this visitor's paying customer (found by their session in the clock's name), not from the app.
 type StripeCharge = { status: string; amount: number; balance_transaction: { fee: number; net: number } };
 
 function chargesOfVisitor(session: string): StripeCharge[] {
-  return runCustomersOf(session)
+  return payersOf(session)
     .flatMap((customer) => stripeList<StripeCharge>("charges", "list", "--customer", customer, "--expand", "data.balance_transaction"))
     .filter((c) => c.status === "succeeded");
 }
@@ -128,31 +128,29 @@ test("a created app plays a whole year, and flow, metrics and playground match S
   const { context, page } = await visitor(browser);
   await createApp(page, { name: "Helio", price: 8, yearly: true });
   const session = await sessionOf(context);
+  await payFirstDollar(page, "Hana Test");
 
-  // A plain year: Priya and Lena pay $8 monthly, Marco pays $80 yearly.
-  await page.getByRole("link", { name: "Time machine" }).click();
-  await page.getByRole("button", { name: "Clear events" }).click();
-  await page.getByRole("group", { name: "Marco plan" }).getByRole("button", { name: /Yearly/ }).click();
+  await page.getByRole("link", { name: "Time machine", exact: true }).click();
   await playYear(page);
 
-  // Worked out by hand: 24 monthly charges of $8 (fee 53 cents each) and one yearly $80 (fee 2.9% = 232, plus 30).
-  const gross = 24 * 800 + 8000;
-  const fees = 24 * 53 + 262;
+  // Worked out by hand: the $8 checkout and 11 renewals, 53 cents each.
+  const gross = 12 * 800;
+  const fees = 12 * 53;
   await expect(page.getByTestId("total-charged")).toHaveText(usd(gross));
   await expect(page.getByTestId("total-fees")).toHaveText(usd(-fees));
   await expect(page.getByTestId("total-keep")).toHaveText(usd(gross - fees));
 
-  // And Stripe says the same about this visitor's customers.
+  // And Stripe says the same about this visitor's customer.
   const charges = chargesOfVisitor(session);
   expect(charges.reduce((s, c) => s + c.amount, 0)).toBe(gross);
   expect(charges.reduce((s, c) => s + c.balance_transaction.fee, 0)).toBe(fees);
 
-  // Founder metrics: named for the app, three live subscribers, MRR 8 + 8 + 80/12 (rounded to a cent) = $22.67.
+  // Founder metrics: named for the app, one live subscriber, MRR $8.
   await page.getByRole("link", { name: "Founder metrics" }).click();
   await page.getByRole("button", { name: "Refresh from Stripe" }).click();
   await expect(page.getByTestId("headline")).toContainText("Helio", { timeout: 120_000 });
-  await expect(page.getByTestId("stat-subscribers")).toContainText("3");
-  await expect(page.getByText("$22.67").first()).toBeVisible();
+  await expect(page.getByTestId("stat-subscribers").getByTestId("stat-value")).toHaveText("1");
+  await expect(page.getByTestId("stat-mrr").getByTestId("stat-value")).toHaveText("$8.00");
 
   // Pricing playground: the played column is this visitor's real charges, not another app's.
   await page.getByRole("link", { name: "Pricing playground" }).click();
@@ -162,17 +160,16 @@ test("a created app plays a whole year, and flow, metrics and playground match S
   await expect(played.getByTestId("keep")).toHaveText(usd(gross - fees));
   await expect(page.getByTestId("headline")).toContainText("What if Helio cost");
 
-  // Where the money goes: this visitor's charges and fees only, month by month of the year played. Stripe's payouts
-  // belong to the whole account. The newest month is Nov 2027: two $8 renewals, 53 cents each.
+  // Where the money goes: this visitor's charges and fees only, month by month of the year played, one $8 payment in
+  // each. Stripe's payouts belong to the whole account.
   await page.getByRole("link", { name: "Where money goes" }).click();
   await page.getByRole("button", { name: "Refresh from Stripe" }).click();
-  await expect(page.getByTestId("headline")).toContainText("$16.00 charged", { timeout: 120_000 });
-  await expect(page.locator('[data-testid="step"][data-step="fees"]').getByTestId("step-amount")).toHaveText("−$1.06");
-  // The oldest is Dec 2026, when all three signed up: $8 + $8 + $80, fees 53 + 53 + 262 cents.
+  await expect(page.getByTestId("headline")).toContainText("$8.00 charged", { timeout: 120_000 });
   const months = page.getByLabel("Month");
-  await months.selectOption({ index: (await months.locator("option").count()) - 1 });
-  await expect(page.locator('[data-testid="step"][data-step="charges"]').getByTestId("step-amount")).toHaveText("$96.00");
-  await expect(page.locator('[data-testid="step"][data-step="fees"]').getByTestId("step-amount")).toHaveText("−$3.68");
+  await expect(months.locator("option")).toHaveCount(12);
+  await months.selectOption({ index: 11 });
+  await expect(page.locator('[data-testid="step"][data-step="charges"]').getByTestId("step-amount")).toHaveText("$8.00");
+  await expect(page.locator('[data-testid="step"][data-step="fees"]').getByTestId("step-amount")).toHaveText("−$0.53");
   await expect(page.locator('[data-testid="step"][data-step="payouts"]')).toHaveCount(0);
 
   await context.close();

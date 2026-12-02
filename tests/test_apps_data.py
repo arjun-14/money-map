@@ -2,11 +2,11 @@
 
 from tests.flow_data import charge
 from tests.test_apps import A, B, create
-from tests.test_apps_scoping import as_visitor
+from tests.test_apps_scoping import as_visitor, first_year, pay_first_dollar
 
 
 def year(*cancels):
-    """Three customers; `cancels` are the months in which Priya, Marco and Lena cancel (None for never)."""
+    """SafePlate's three customers; `cancels` are the months in which each cancels (None for never)."""
     names = ("Priya", "Marco", "Lena")
     intervals = ("month", "year", "month")
     lanes = []
@@ -16,9 +16,20 @@ def year(*cancels):
     return {"lanes": lanes}
 
 
+def my_year(cancel=None):
+    """A visitor's year: their first customer, who may cancel in month `cancel`."""
+    return first_year(*([{"month": cancel, "type": "cancel"}] if cancel else []))
+
+
 def play_and_ingest(client, session, scenario):
     assert as_visitor(client, session, "post", "/time-machine/runs", json=scenario).status_code == 200
     assert as_visitor(client, session, "post", "/ingest").status_code == 200
+
+
+def pay_and_play(client, stripe_fake, session, cancel=None):
+    customer = pay_first_dollar(client, stripe_fake, session)
+    play_and_ingest(client, session, my_year(cancel))
+    return customer
 
 
 def metrics(client, session):
@@ -31,43 +42,43 @@ def cancelled(client, session):
 
 # Metrics and playground
 
-def test_each_visitors_metrics_are_built_from_their_own_year(client):
+def test_each_visitors_metrics_are_built_from_their_own_year(client, stripe_fake):
     create(client, A, name="TaskTide")
     create(client, B, name="Lumen")
-    play_and_ingest(client, A, year(3, None, None))   # one cancellation
-    play_and_ingest(client, B, year(None, None, None))  # none
+    pay_and_play(client, stripe_fake, A, cancel=3)
+    pay_and_play(client, stripe_fake, B)
 
-    assert metrics(client, A)["customers"] == 3
-    assert metrics(client, B)["customers"] == 3
+    assert metrics(client, A)["customers"] == 1
+    assert metrics(client, B)["customers"] == 1
     assert cancelled(client, A) == 1
     assert cancelled(client, B) == 0
 
 
-def test_a_visitors_year_never_reaches_safeplate_and_safeplates_never_reaches_them(client):
+def test_a_visitors_year_never_reaches_safeplate_and_safeplates_never_reaches_them(client, stripe_fake):
     create(client, A, name="TaskTide")
-    play_and_ingest(client, A, year(3, 4, None))  # two cancellations
+    pay_and_play(client, stripe_fake, A, cancel=3)
     assert metrics(client, None) == {"currency": "usd", "customers": 0, "months": []}
 
     play_and_ingest(client, None, year())
     assert cancelled(client, None) == 0
-    assert cancelled(client, A) == 2  # still theirs, untouched by SafePlate's ingest
+    assert cancelled(client, A) == 1  # still theirs, untouched by SafePlate's ingest
 
 
-def test_the_playground_lists_only_your_own_customers(client):
+def test_the_playground_lists_only_your_own_customers(client, stripe_fake):
     create(client, A, name="TaskTide")
     create(client, B, name="Lumen")
-    play_and_ingest(client, A, year())
+    pay_and_play(client, stripe_fake, A)
     assert as_visitor(client, B, "get", "/playground").json()["customers"] == []
     assert as_visitor(client, None, "get", "/playground").json()["customers"] == []
-    assert len(as_visitor(client, A, "get", "/playground").json()["customers"]) == 3
+    assert len(as_visitor(client, A, "get", "/playground").json()["customers"]) == 1
 
 
 # Where the money goes: Stripe has one ledger, so each balance transaction is claimed by its customer
 
 def test_a_visitors_charges_appear_in_their_flow_and_not_in_safeplates(client, stripe_fake):
     create(client, A, name="TaskTide")
-    assert as_visitor(client, A, "post", "/time-machine/runs", json=year()).status_code == 200
-    visitor_customer = f"cus_{A}_Priya"
+    visitor_customer = pay_first_dollar(client, stripe_fake, A)
+    assert as_visitor(client, A, "post", "/time-machine/runs", json=my_year()).status_code == 200
     stripe_fake.balance_txns = [charge(1), charge(2)]
     stripe_fake.txn_customers = {"txn_charge_1": visitor_customer}  # charge 2 is SafePlate's
 
@@ -105,9 +116,10 @@ def test_a_visitor_has_no_payouts_because_stripe_pays_out_the_whole_account(clie
     from tests.flow_data import november
 
     create(client, A, name="TaskTide")
-    as_visitor(client, A, "post", "/time-machine/runs", json=year())
+    customer = pay_first_dollar(client, stripe_fake, A)
+    as_visitor(client, A, "post", "/time-machine/runs", json=my_year())
     stripe_fake.balance_txns, stripe_fake.payouts = november()
-    stripe_fake.txn_customers = {t.txn_id: f"cus_{A}_Priya" for t in stripe_fake.balance_txns if t.category == "charge"}
+    stripe_fake.txn_customers = {t.txn_id: customer for t in stripe_fake.balance_txns if t.category == "charge"}
 
     as_visitor(client, A, "post", "/ingest")
 
@@ -120,10 +132,11 @@ def test_playing_a_year_refreshes_the_ledger_with_no_manual_refresh(client, stri
     from tests.flow_data import november
 
     create(client, A, name="TaskTide")
+    customer = pay_first_dollar(client, stripe_fake, A)
     stripe_fake.balance_txns, stripe_fake.payouts = november()
-    stripe_fake.txn_customers = {t.txn_id: f"cus_{A}_Priya" for t in stripe_fake.balance_txns if t.category == "charge"}
+    stripe_fake.txn_customers = {t.txn_id: customer for t in stripe_fake.balance_txns if t.category == "charge"}
 
-    assert as_visitor(client, A, "post", "/time-machine/runs", json=year()).status_code == 200  # no /ingest call
+    assert as_visitor(client, A, "post", "/time-machine/runs", json=my_year()).status_code == 200  # no /ingest call
 
     mine = as_visitor(client, A, "get", "/flow", params={"month": "2026-11"}).json()
     assert mine["counts"]["charges"] > 0

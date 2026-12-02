@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { firstClocksOf, payWithTestCard, sessionOf } from "./helpers";
+import { firstClocksOf, payWithTestCard, playYear, sessionOf } from "./helpers";
 
 // One visitor's whole journey on their own app, in a real browser against the real sandbox:
 // welcome -> create -> pricing -> pay -> success -> home -> time machine -> upgrades -> metrics ->
@@ -28,7 +28,7 @@ test("a new app, start to finish", async ({ browser }) => {
   });
   page.on("response", (r) => {
     const u = r.url();
-    if (r.status() >= 400 && u.includes("localhost") && !u.includes("/_next/") && !/\/(runs|upgrades)\/latest$/.test(u))
+    if (r.status() >= 400 && u.includes("localhost") && !u.includes("/_next/") && !/\/(runs\/latest|upgrades\/latest|first-customer)$/.test(u))
       problems.push(`HTTP ${r.status()} ${r.request().method()} ${u}`);
   });
 
@@ -97,14 +97,12 @@ test("a new app, start to finish", async ({ browser }) => {
 
   // ---- 7. Time machine: this app's prices, play a year
   await page.getByRole("link", { name: "Time machine" }).click();
-  await expect.soft(page.getByRole("button", { name: "Monthly $12" }).first()).toBeVisible();
-  await expect.soft(page.getByRole("button", { name: "Yearly $120" }).first()).toBeVisible();
-  await expect.soft(body).not.toContainText("$9");
+  await expect.soft(page.getByText("Monthly $12 · paid at checkout")).toBeVisible();
+  await expect.soft(page.getByTestId("total-charged")).toHaveText("$12.00");
+  await expect.soft(body).not.toContainText("$9.00");
   await shot(page, "07-time-machine-before");
-  await page.getByRole("button", { name: /^Play the year$|^Play again$/ }).click();
-  await expect(page.getByTestId("sandbox-date")).toHaveText("Nov 1, 2027", { timeout: 8 * 60_000 });
-  await expect.soft(page.getByRole("button", { name: "Play again" })).toBeVisible();
-  await expect.soft(page.getByTestId("total-charged")).not.toHaveText("$0.00");
+  await playYear(page);
+  await expect.soft(page.getByTestId("total-charged")).toHaveText("$144.00"); // 12 x $12
   await shot(page, "08-time-machine-played");
 
   // ---- 8. Upgrades
@@ -162,8 +160,8 @@ test("a new app, start to finish", async ({ browser }) => {
   await page.reload();
   await expect.soft(page.getByText("JungleBook · your first dollar")).toBeVisible();
   await page.goto("/time-machine");
-  await expect.soft(page.getByRole("button", { name: "Monthly $20" }).first()).toBeVisible();
-  await expect.soft(page.getByRole("button", { name: /Yearly/ })).toHaveCount(0);
+  await expect.soft(page.getByTestId("no-first-customer")).toContainText("Pay your first dollar first");
+  await expect.soft(body).toContainText("Time machine · JungleBook");
   await expect.soft(body).not.toContainText("$12");
   await shot(page, "15-second-app-time-machine");
   await page.goBack();

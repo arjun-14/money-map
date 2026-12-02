@@ -416,17 +416,22 @@ class StripeGateway:
             handles.append(RunLane(lane["name"], lane["interval"], clock.id, customer.id, sub.id))
         return handles
 
-    def apply_card_fail(self, customer_id: str) -> None:
+    def apply_card_fail(self, customer_id: str, subscription_id: str | None = None) -> None:
         """From now on every charge for this customer is declined."""
-        failing = self._client.v1.payment_methods.attach(self.DECLINING_CARD, params={"customer": customer_id})
-        self._client.v1.customers.update(
-            customer_id, params={"invoice_settings": {"default_payment_method": failing.id}}
-        )
+        self._use_card(self.DECLINING_CARD, customer_id, subscription_id)
 
-    def apply_good_card(self, customer_id: str) -> None:
+    def apply_good_card(self, customer_id: str, subscription_id: str | None = None) -> None:
         """From now on charges for this customer succeed again."""
-        good = self._client.v1.payment_methods.attach(self.GOOD_CARD, params={"customer": customer_id})
-        self._client.v1.customers.update(customer_id, params={"invoice_settings": {"default_payment_method": good.id}})
+        self._use_card(self.GOOD_CARD, customer_id, subscription_id)
+
+    def _use_card(self, card: str, customer_id: str, subscription_id: str | None) -> None:
+        """A Subscription's own default card wins over its Customer's. Checkout saves one there, so for a
+        customer who came through Checkout the subscription is the one to change."""
+        method = self._client.v1.payment_methods.attach(card, params={"customer": customer_id})
+        if subscription_id:
+            self._client.v1.subscriptions.update(subscription_id, params={"default_payment_method": method.id})
+        else:
+            self._client.v1.customers.update(customer_id, params={"invoice_settings": {"default_payment_method": method.id}})
 
     def next_retry_at(self, customer_id: str) -> int:
         """When Stripe will try the customer's open invoice again. Stripe picks it, so it is read, never assumed."""
@@ -443,7 +448,13 @@ class StripeGateway:
         self._client.v1.test_helpers.test_clocks.advance(clock_id, params={"frozen_time": frozen_time})
 
     def run_clock_ready(self, clock_id: str) -> bool:
-        return self._client.v1.test_helpers.test_clocks.retrieve(clock_id).status == "ready"
+        status = self._client.v1.test_helpers.test_clocks.retrieve(clock_id).status
+        if status == "internal_failure":
+            raise RuntimeError("Stripe could not advance the test clock.")
+        return status == "ready"
+
+    def run_clock_time(self, clock_id: str) -> int:
+        return self._client.v1.test_helpers.test_clocks.retrieve(clock_id).frozen_time
 
     def read_run_lane(self, customer_id: str) -> LaneReading:
         subs = self._client.v1.subscriptions.list(params={"customer": customer_id, "status": "all", "limit": 1})
@@ -491,8 +502,15 @@ class StripeGateway:
             return RunMetrics([], [], [])
 
         latest = run_id or run_of(max(clocks, key=lambda c: c.created))
+        return self._metrics_of([c for c in clocks if run_of(c) == latest])
+
+    def read_clock_metrics(self, clock_id: str) -> RunMetrics:
+        """The same for one clock: a visitor's year, played on their first customer's."""
+        return self._metrics_of([self._client.v1.test_helpers.test_clocks.retrieve(clock_id)])
+
+    def _metrics_of(self, clocks: list) -> RunMetrics:
         subscriptions, invoices, lines = [], [], []
-        for clock in (c for c in clocks if run_of(c) == latest):
+        for clock in clocks:
             customers = self._client.v1.customers.list(params={"test_clock": clock.id, "limit": 100})
             for customer in customers.data:
                 subs = self._client.v1.subscriptions.list(params={"customer": customer.id, "status": "all", "limit": 100})

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { runCustomersOf, sessionOf, stripeList, usd, wakeApi } from "./helpers";
+import { payersOf, sessionOf, stripeList, usd, wakeApi } from "./helpers";
 
 // Real sandbox. The expected numbers come from this visitor's invoices and balance transactions (read with the
 // Stripe CLI), not from the app. The setup project plays the year.
@@ -50,7 +50,7 @@ test("every step matches Stripe's balance transactions to the cent, and each one
   await refresh(page);
 
   const month = await page.getByLabel("Month").inputValue();
-  const stripe = stripeMonth(runCustomersOf(await sessionOf(page.context())), month);
+  const stripe = stripeMonth(payersOf(await sessionOf(page.context())), month);
   expect(stripe.count).toBeGreaterThan(0);
   const expected = {
     charges: { amount: stripe.charges, count: stripe.count },
@@ -105,10 +105,9 @@ test("the money flow chart and the month picker work, in light and dark mode", a
   // Another month shows its own numbers, and an unknown one is not offered.
   const options = await page.getByLabel("Month").locator("option").allTextContents();
   if (options.length > 1) {
-    const before = await page.getByTestId("headline").textContent();
-    // The oldest: neighbouring months of a plain year are identical, but only the first has the yearly payment.
+    // One monthly customer pays the same every month, so it is the month's name that tells them apart.
     await page.getByLabel("Month").selectOption({ index: options.length - 1 });
-    await expect(page.getByTestId("headline")).not.toHaveText(before ?? "");
+    await expect(page.getByText(`Where the money goes · ${options[options.length - 1].split(" ")[0]}`)).toBeVisible();
   }
 
   await page.getByRole("button", { name: "Toggle light and dark mode" }).click();

@@ -100,9 +100,18 @@ Build:
 - With no first payment yet, the time machine shows an empty state that links to Your first dollar.
 
 Done when:
-- [ ] A monthly first customer shows 12 invoices after Play: the checkout invoice plus 11 renewals, all on the anchor day.
-- [ ] A yearly first customer shows only the checkout invoice.
-- [ ] Totals on screen match the invoices in the Dashboard to the cent.
+- [x] A monthly first customer shows 12 invoices after Play: the checkout invoice plus 11 renewals, all on the anchor day.
+- [x] A yearly first customer shows only the checkout invoice.
+- [x] Totals on screen match the invoices in the Dashboard to the cent.
+
+Notes from the build:
+- Checked against the sandbox through the Stripe CLI (the same invoices and balance transactions the Dashboard shows). A $9 monthly year: 12 invoices, one subscription, $108.00 charged, $6.72 fees. The live run started on Dec 2; anchors on the 29th to 31st are covered by unit tests only.
+- All three events work on the first customer. Card events change the card on the **Subscription**, because Checkout saved it there. Cancel is still called Cancel until V4.
+- A year is played once per first customer. A finished one is replayed on screen without any call that moves the clock; one that stopped part way is resumed with its own events. Clear events is gone, and a fresh year needs a new payment.
+- Founder metrics and the playground read the first customer's clock. Visitor runs from before V3 are no longer shown on any year screen.
+- Browser tests: only the specs V3 affects were run (time machine, create app, new app workflow, no app, metrics, playground, where money goes): 36 of 37 passed first time. The other had an ambiguous link locator and passed when rerun after the fix. The first payment and upgrades specs were not run.
+- `time-machine.e2e.ts` went from 14 tests to 4; the rules it used to click through are covered by pytest and vitest.
+- For V8: if the host wipes DuckDB, a visitor who paid sees "Pay your first dollar first" until they reopen their success page.
 
 ## Slice V4 (days 4 to 5): Add and remove customers
 

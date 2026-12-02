@@ -7,7 +7,7 @@ from api.main import create_app
 from tests.conftest import WEBHOOK_SECRET
 from tests.test_apps import A, B, create
 from tests.test_apps_data import year
-from tests.test_apps_scoping import as_visitor
+from tests.test_apps_scoping import as_visitor, first_year, pay_first_dollar
 
 C = "mm_" + "c" * 22
 HOUR, DAY = 3600, 86400
@@ -102,17 +102,19 @@ def test_a_visitor_can_only_play_a_few_years_an_hour_but_safeplate_is_unlimited(
     create(client, A, name="TaskTide")
     create(client, B, name="Lumen")
 
-    def play(session):
-        return as_visitor(client, session, "post", "/time-machine/runs", json=year())
+    def new_year(session):  # a year per first customer, so each fresh one starts with a new payment
+        pay_first_dollar(client, stripe_fake, session)
+        return as_visitor(client, session, "post", "/time-machine/runs", json=first_year())
 
-    assert play(A).status_code == 200
-    assert play(A).status_code == 200
-    third = play(A)
+    assert new_year(A).status_code == 200
+    assert new_year(A).status_code == 200
+    moves = len(stripe_fake.advances)
+    third = new_year(A)
 
     assert third.status_code == 429
-    assert len(stripe_fake.run_sessions) == 2  # nothing was created in Stripe for the refused one
-    assert play(B).status_code == 200
+    assert len(stripe_fake.advances) == moves  # nothing moved in Stripe for the refused one
+    assert new_year(B).status_code == 200
     for _ in range(4):
-        assert play(None).status_code == 200
+        assert as_visitor(client, None, "post", "/time-machine/runs", json=year()).status_code == 200
     stripe_fake.clock_time += HOUR + 1
-    assert play(A).status_code == 200
+    assert as_visitor(client, A, "post", "/time-machine/runs", json=first_year()).status_code == 200

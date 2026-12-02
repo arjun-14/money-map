@@ -1,5 +1,6 @@
 """Scenario runs: play a year on fresh Stripe test clocks and save what each month looked like."""
 
+import calendar
 import json
 import time
 import uuid
@@ -37,7 +38,8 @@ class Lane(BaseModel):
 
 
 class Scenario(BaseModel):
-    lanes: list[Lane] = Field(min_length=3, max_length=3)
+    # A visitor plays one lane, their first customer. SafePlate's frozen year has three.
+    lanes: list[Lane] = Field(min_length=1, max_length=3)
 
 
 def month_start(n: int) -> int:
@@ -46,9 +48,17 @@ def month_start(n: int) -> int:
     return int(datetime(START_YEAR + index // 12, index % 12 + 1, 1, tzinfo=timezone.utc).timestamp())
 
 
-def month_result(invoices, subscription_status: str, month: int) -> dict:
-    """What one lane looked like in one month, read from the invoices Stripe actually made."""
-    start, end = month_start(month), month_start(month + 1)
+def period_start(anchor: int, n: int) -> int:
+    """When the n-th billing period begins: the anchor's day and time, n months on. A month without that
+    day uses its last one, and it is always counted from the anchor, so the day comes back afterwards."""
+    moment = datetime.fromtimestamp(anchor, tz=timezone.utc)
+    year, month = divmod(moment.year * 12 + moment.month - 1 + n, 12)
+    day = min(moment.day, calendar.monthrange(year, month + 1)[1])
+    return int(moment.replace(year=year, month=month + 1, day=day).timestamp())
+
+
+def month_result(invoices, subscription_status: str, start: int, end: int) -> dict:
+    """What one lane looked like in one month, from `start` up to `end`, read from the invoices Stripe made."""
     invoice = next((i for i in invoices if start <= i.billed_at < end), None)
     if invoice is None:
         return {
@@ -74,11 +84,17 @@ class RunStore:
         request threads each get their own short-lived cursor."""
         return self._db.cursor()
 
-    def create(self, run_id: str, scenario: dict, session: str | None = None) -> None:
+    def create(
+        self, run_id: str, scenario: dict, session: str | None = None, first_customer_id: str | None = None
+    ) -> None:
         self.con.execute(
-            "INSERT INTO runs (run_id, scenario_json, status, session) VALUES (?, ?, 'running', ?)",
-            [run_id, json.dumps(scenario), session],
+            "INSERT INTO runs (run_id, scenario_json, status, session, first_customer_id) VALUES (?, ?, 'running', ?, ?)",
+            [run_id, json.dumps(scenario), session, first_customer_id],
         )
+
+    def saved_months(self, run_id: str) -> set[int]:
+        rows = self.con.execute("SELECT DISTINCT month FROM run_months WHERE run_id = ?", [run_id]).fetchall()
+        return {r[0] for r in rows}
 
     def remember_customers(self, session: str, customer_ids: list[str]) -> None:
         """Stripe has one ledger for the sandbox: these customers' charges belong to this visitor's app."""
@@ -93,6 +109,17 @@ class RunStore:
     def session_of(self, run_id: str) -> str | None:
         row = self.con.execute("SELECT session FROM runs WHERE run_id = ?", [run_id]).fetchone()
         return row[0] if row else None
+
+    def first_customer_of(self, run_id: str) -> str | None:
+        row = self.con.execute("SELECT first_customer_id FROM runs WHERE run_id = ?", [run_id]).fetchone()
+        return row[0] if row else None
+
+    def scenario_of(self, run_id: str) -> dict:
+        row = self.con.execute("SELECT scenario_json FROM runs WHERE run_id = ?", [run_id]).fetchone()
+        return json.loads(row[0])
+
+    def reopen(self, run_id: str) -> None:
+        self.con.execute("UPDATE runs SET status = 'running', error = NULL WHERE run_id = ?", [run_id])
 
     def save_month(self, run_id: str, lane: int, month: int, result: dict) -> None:
         self.con.execute(
@@ -111,10 +138,11 @@ class RunStore:
         """A run still "running" when the app starts lost its thread (restart or redeploy)."""
         self.con.execute("UPDATE runs SET status = 'stalled', error = 'The server restarted mid-run.' WHERE status = 'running'")
 
-    def last_run_id(self, session: str | None = None) -> str | None:
+    def last_run_id(self, session: str | None = None, first_customer_id: str | None = None) -> str | None:
         row = self.con.execute(
-            "SELECT run_id FROM runs WHERE session IS NOT DISTINCT FROM ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
-            [session],
+            "SELECT run_id FROM runs WHERE session IS NOT DISTINCT FROM ? "
+            "AND first_customer_id IS NOT DISTINCT FROM ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            [session, first_customer_id],
         ).fetchone()
         return row[0] if row else None
 
@@ -184,7 +212,8 @@ def play_year(
         def record(month: int) -> None:
             for index, handle in enumerate(handles):
                 reading = gateway.read_run_lane(handle.customer_id)
-                store.save_month(run_id, index, month, month_result(reading.invoices, reading.subscription_status, month))
+                result = month_result(reading.invoices, reading.subscription_status, month_start(month), month_start(month + 1))
+                store.save_month(run_id, index, month, result)
 
         record(0)
         target = month_start(0)
@@ -212,5 +241,58 @@ def play_year(
                 if any(e["month"] == month and e["type"] == "cancel" for e in spec["events"]):
                     gateway.cancel_subscription(handle.subscription_id)
         store.finish(run_id, "done", target)
+    except Exception as exc:  # noqa: BLE001 - any failure must end the run, never leave it "running"
+        store.finish(run_id, "failed", None, str(exc))
+
+
+def play_first_year(gateway, store: RunStore, run_id: str, scenario: dict, first, sleep=time.sleep) -> None:
+    """Carry the first customer's own subscription forward, one billing period at a time, on their own clock.
+    Nothing is created, so they are never charged for the checkout period again.
+
+    A clock only moves forward, so a year that stopped part way is picked up, never restarted: saved periods
+    stay as they are, and each step is taken only if Stripe shows it still has to be."""
+    try:
+        events = {e["month"]: e["type"] for e in scenario["lanes"][0]["events"]}
+        saved = store.saved_months(run_id)
+
+        def advance(to: int) -> None:
+            if gateway.run_clock_time(first.clock_id) < to:
+                gateway.advance_run_clock(first.clock_id, to)
+                wait_until_ready(gateway, [first], sleep)
+
+        def window(period: int) -> tuple[int, int]:
+            return period_start(first.anchor, period), period_start(first.anchor, period + 1)
+
+        def result(period: int) -> dict:
+            reading = gateway.read_run_lane(first.customer_id)
+            return month_result(reading.invoices, reading.subscription_status, *window(period))
+
+        def reach(period: int) -> None:
+            event = events.get(period)
+            # Stripe charges a renewal about an hour after creating it: stop one hour past the billing time.
+            target = period_start(first.anchor, period) + HOUR
+            if event in DECLINE_EVENTS and gateway.run_clock_time(first.clock_id) < target:
+                gateway.apply_card_fail(first.customer_id, subscription_id=first.subscription_id)
+            advance(target)
+            if event == "recover" and result(period)["status"] == "failed":
+                # The first attempt has failed. Give the customer a good card, then move past Stripe's retry time.
+                retry_at = gateway.next_retry_at(first.customer_id)
+                gateway.apply_good_card(first.customer_id, subscription_id=first.subscription_id)
+                advance(retry_at + HOUR)
+
+        def cancel() -> None:
+            if gateway.read_run_lane(first.customer_id).subscription_status != "canceled":
+                gateway.cancel_subscription(first.subscription_id)
+
+        wait_until_ready(gateway, [first], sleep)  # it may still be moving from before a restart
+        for period in range(MONTHS):
+            if period not in saved:
+                if period:
+                    reach(period)
+                store.save_month(run_id, 0, period, result(period))
+            # A cancel lands after that period's renewal is charged, so only later periods are cancelled.
+            if events.get(period) == "cancel":
+                cancel()
+        store.finish(run_id, "done", period_start(first.anchor, MONTHS - 1) + HOUR)
     except Exception as exc:  # noqa: BLE001 - any failure must end the run, never leave it "running"
         store.finish(run_id, "failed", None, str(exc))

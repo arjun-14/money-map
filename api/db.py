@@ -37,6 +37,8 @@ def connect(path: str) -> duckdb.DuckDBPyConnection:
     # NULL means the SafePlate demo; a visitor's rows carry their session id.
     con.execute("ALTER TABLE runs ADD COLUMN IF NOT EXISTS session VARCHAR")
     con.execute("ALTER TABLE upgrades ADD COLUMN IF NOT EXISTS session VARCHAR")
+    # Set on a visitor's year: it continues that first customer, so paying again leaves it behind.
+    con.execute("ALTER TABLE runs ADD COLUMN IF NOT EXISTS first_customer_id VARCHAR")
     con.execute("ALTER TABLE payments ADD COLUMN IF NOT EXISTS session VARCHAR")
     for column in ("customer_id", "subscription_id"):
         con.execute(f"ALTER TABLE payments ADD COLUMN IF NOT EXISTS {column} VARCHAR")

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { runCustomersOf, sessionOf, stripeList as stripe, usd, wakeApi } from "./helpers";
+import { payersOf, sessionOf, stripeList as stripe, usd, wakeApi } from "./helpers";
 
 // Real sandbox. The expected numbers are worked out by hand from Stripe's own subscriptions, invoices and
 // charges (read with the Stripe CLI), never from the app. The setup project plays the year it reads.
@@ -41,7 +41,7 @@ async function refresh(page: Page) {
 const stat = (page: Page, id: string) => page.getByTestId(id).getByTestId("stat-value");
 
 test("every month's MRR, subscribers, failures and collected money match Stripe's own objects", async ({ page }) => {
-  const customers = runCustomersOf(await sessionOf(page.context()));
+  const customers = payersOf(await sessionOf(page.context()));
   const subs = customers.flatMap((c) => stripe<Sub>("subscriptions", "list", "--customer", c, "--status", "all"));
   const invoices = customers.flatMap((c) => stripe<Invoice>("invoices", "list", "--customer", c));
   const charges = customers.flatMap((c) => stripe<Charge>("charges", "list", "--customer", c, "--expand", "data.balance_transaction"));

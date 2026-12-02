@@ -162,7 +162,7 @@ export function PaymentView({ sessionId }: { sessionId: string | null }) {
           <section className="flex flex-col gap-3 rounded-card border border-border bg-card p-6">
             <div>
               <div className="font-bold">Next: fast forward a year</div>
-              <div className="text-sm text-muted-foreground">Watch renewals, an upgrade, and a card that fails.</div>
+              <div className="text-sm text-muted-foreground">Take this customer through twelve billing periods, with a card that fails if you like.</div>
             </div>
             <Link
               href="/time-machine"

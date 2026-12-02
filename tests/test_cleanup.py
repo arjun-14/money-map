@@ -9,7 +9,7 @@ from api.db import connect
 from api.main import create_app
 from tests.conftest import WEBHOOK_SECRET
 from tests.test_apps import A, B, create
-from tests.test_apps_data import play_and_ingest, year
+from tests.test_apps_data import pay_and_play, play_and_ingest, year
 from tests.test_apps_scoping import as_visitor
 
 DAY = 86400
@@ -76,11 +76,11 @@ def test_an_app_older_than_a_day_is_removed_and_a_younger_one_is_kept(api, strip
 
 def test_cleanup_deletes_the_visitors_saved_rows_and_leaves_everyone_elses(api, stripe_fake, db_path):
     create(api, A, name="Old")
-    play_and_ingest(api, A, year())
+    pay_and_play(api, stripe_fake, A)
     as_visitor(api, A, "post", "/upgrades")
     stripe_fake.clock_time += DAY - 60
     create(api, B, name="Young")
-    play_and_ingest(api, B, year())
+    pay_and_play(api, stripe_fake, B)
     play_and_ingest(api, None, year())
     stripe_fake.clock_time += 120
 
@@ -90,13 +90,13 @@ def test_cleanup_deletes_the_visitors_saved_rows_and_leaves_everyone_elses(api, 
     for table in ("runs", "upgrades", "raw_subscriptions", "raw_invoices", "visitor_customers"):
         assert rows(db_path, f"SELECT count(*) FROM {table} WHERE session = '{A}'") == [(0,)], table
     assert rows(db_path, f"SELECT count(*) FROM run_months WHERE run_id IN (SELECT run_id FROM runs WHERE session = '{A}')") == [(0,)]
-    assert rows(db_path, f"SELECT count(*) FROM raw_subscriptions WHERE session = '{B}'") == [(3,)]
+    assert rows(db_path, f"SELECT count(*) FROM raw_subscriptions WHERE session = '{B}'") == [(1,)]
     assert rows(db_path, "SELECT count(*) FROM raw_subscriptions WHERE session = ''") == [(3,)]
 
 
 def test_after_cleanup_the_visitors_screens_are_empty_not_stale(api, stripe_fake):
     create(api, A, name="Old")
-    play_and_ingest(api, A, year(3, None, None))
+    pay_and_play(api, stripe_fake, A, cancel=3)
     assert as_visitor(api, A, "get", "/metrics").json()["months"] != []
     stripe_fake.clock_time += 2 * DAY
 
@@ -145,7 +145,7 @@ def test_a_failure_while_clearing_never_stops_a_visitor_making_their_app(api, st
 
 def test_replacing_an_app_clears_the_old_apps_numbers_from_every_screen(api, stripe_fake):
     create(api, A, name="First")
-    play_and_ingest(api, A, year(3, None, None))
+    pay_and_play(api, stripe_fake, A, cancel=3)
     assert as_visitor(api, A, "get", "/metrics").json()["months"] != []
     assert as_visitor(api, A, "get", "/playground").json()["customers"] != []
 

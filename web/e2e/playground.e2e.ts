@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { runCustomersOf, sessionOf, stripeList as stripe, usd, wakeApi } from "./helpers";
+import { payersOf, sessionOf, stripeList as stripe, usd, wakeApi } from "./helpers";
 
 // Real sandbox. Expected numbers come from Stripe's own charges (read with the Stripe CLI), worked out by
 // hand here, never from the app. It reads the latest time machine year, so a year must have been played
@@ -14,7 +14,7 @@ const estimate = (amount: number) => Math.round(amount * 0.029) + 30; // Stripe'
 test.beforeAll(async ({ request }) => wakeApi(request));
 
 test("the played column matches Stripe's charges, and the slider reruns them within 500 ms", async ({ page, request }) => {
-  const charges = runCustomersOf(await sessionOf(page.context()))
+  const charges = payersOf(await sessionOf(page.context()))
     .flatMap((c) => stripe<Charge>("charges", "list", "--customer", c, "--expand", "data.balance_transaction"))
     .filter((c) => c.status === "succeeded");
   await request.post("/api/ingest", { timeout: 120_000 });
