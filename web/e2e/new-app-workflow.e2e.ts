@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { payWithTestCard } from "./helpers";
+import { firstClocksOf, payWithTestCard, sessionOf } from "./helpers";
 
 // One visitor's whole journey on their own app, in a real browser against the real sandbox:
 // welcome -> create -> pricing -> pay -> success -> home -> time machine -> upgrades -> metrics ->
@@ -88,6 +88,8 @@ test("a new app, start to finish", async ({ browser }) => {
   await expect.soft(tm).toBeVisible();
   await shot(page, "05-success");
 
+  expect.soft(firstClocksOf(await sessionOf(context)), "the paying customer is on one clock").toHaveLength(1);
+
   // ---- 6. Back on pricing: the banner belongs to this app
   await page.getByRole("link", { name: "Your first dollar" }).click();
   await expect.soft(page.getByRole("status").filter({ hasText: "You subscribed to Pro monthly" })).toContainText("$12.00");
@@ -146,6 +148,7 @@ test("a new app, start to finish", async ({ browser }) => {
   if (await box.isChecked()) await box.click();
   await page.getByRole("button", { name: "Create JungleBook in the sandbox" }).click();
   await page.waitForURL(/\/pricing$/, { timeout: 60_000 });
+  expect.soft(firstClocksOf(await sessionOf(context)), "the first app's paying customer is cleaned up").toEqual([]);
   await expect.soft(page.getByTestId("app-name")).toHaveText("JungleBook");
   await expect.soft(page.getByText("JungleBook · your first dollar")).toBeVisible();
   await expect.soft(page.getByText("$20.00").first()).toBeVisible();

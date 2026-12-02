@@ -13,8 +13,9 @@ Plan: [PLAN.md](PLAN.md). Slice 1 (first dollar) is built; Slice 2 (pricing page
    [Stripe CLI](https://docs.stripe.com/stripe-cli) logged in to your sandbox (`stripe login`).
 2. `cp .env.example .env`, then fill it in (sandbox keys only):
    - `SEED_STRIPE_API_KEY`: restricted key with **Products: write** and **Prices: write**.
-   - `STRIPE_API_KEY`: restricted key with **Checkout Sessions: write** and read on
-     **Customers, Subscriptions, Invoices, Charges, PaymentIntents, Balance transaction sources**.
+   - `STRIPE_API_KEY`: restricted key with **Checkout Sessions, Customers, Test clocks, Subscriptions,
+     PaymentMethods, Products and Prices: write** and read on **Invoices, Charges, PaymentIntents,
+     Balance transactions, Balance transaction sources, Payouts**. [.env.example](.env.example) says what needs which.
    - `STRIPE_WEBHOOK_SECRET`: output of `stripe listen --print-secret`.
 3. `uv sync && npm --prefix web install`
 4. `make seed` creates the SafePlate product with its $9/month and $90/year prices in Stripe (safe to re-run).

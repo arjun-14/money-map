@@ -224,3 +224,16 @@ def test_plans_are_the_active_recurring_prices_of_the_oldest_safeplate_product()
             Plan("price_month_900", "month", 900, "usd"),
         ],
     )
+
+
+def test_a_visitors_payment_says_whose_it_is_and_which_customer_and_subscription_it_made():
+    session, invoice_payments, payment_intent = stripe_responses(
+        customer_details={"name": "Priya Test", "email": "priya@example.com"},
+        billing_details={"name": "Priya Test"},
+        payment_method_details=None,
+    )
+    bought = obj({**session.to_dict(), "customer": "cus_1", "subscription": "sub_1", "metadata": {"session": "mm_abc"}})
+
+    payment = StripeGateway(client=StubStripeClient(bought, invoice_payments, payment_intent)).get_payment_details("cs_test_1")
+
+    assert (payment.session, payment.customer_id, payment.subscription_id) == ("mm_abc", "cus_1", "sub_1")

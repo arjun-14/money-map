@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import json
 import time
+from dataclasses import dataclass
 from datetime import datetime, timezone
 
 import pytest
@@ -9,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from api.gateway import (
     BalanceTxn,
+    FirstClock,
     PayoutRecord,
     LaneReading,
     MetricInvoice,
@@ -104,12 +106,25 @@ class FakeRunCustomer:
         self.time = to
 
 
+@dataclass
+class FakeFirstClock:
+    """A first customer's test clock. `created` is real time; `frozen_time` is the clock's own."""
+
+    clock_id: str
+    session: str
+    customer_id: str
+    created: int
+    frozen_time: int
+
+
 class FakeStripe:
     """Stands in for Stripe's API only. Everything else in the app is real."""
 
     def __init__(self):
         self.payments: dict[str, PaymentDetails] = {}
         self.checkouts: list[dict] = []
+        self.first_clocks: dict[str, FakeFirstClock] = {}  # only the ones that still exist, by clock id
+        self.first_clocks_made = 0
         self.deleted_runs: list[str] = []
         self.balance_txns: list[BalanceTxn] = []
         self.app_catalogs: dict[str, PlanCatalog] = {}
@@ -154,6 +169,8 @@ class FakeStripe:
 
     def delete_visitor_data(self, session: str) -> None:
         """Archive the app's product and prices and delete its test clocks, as the real gateway does."""
+        for clock in self.first_clocks_of(session):
+            del self.first_clocks[clock.clock_id]
         self.app_catalogs.pop(session, None)
         self.deleted_sessions.append(session)
 
@@ -292,9 +309,42 @@ class FakeStripe:
     def list_payouts(self) -> list[PayoutRecord]:
         return list(self.payouts)
 
-    def create_checkout_session(self, price_id: str, success_url: str, cancel_url: str, session: str | None = None) -> str:
+    def create_first_customer(self, session: str, now: int) -> str:
+        self.first_clocks_made += 1
+        n = self.first_clocks_made
+        self.first_clocks[f"clock_first_{n}"] = FakeFirstClock(f"clock_first_{n}", session, f"cus_first_{n}", now, now)
+        return f"cus_first_{n}"
+
+    def first_clocks_of(self, session: str) -> list[FakeFirstClock]:
+        return [c for c in self.first_clocks.values() if c.session == session]
+
+    def pay(self, session_id: str, checkout: int = -1) -> None:
+        """The visitor pays one of the opened checkouts (the latest unless said otherwise)."""
+        opened = self.checkouts[checkout]
+        number = opened["customer"].rsplit("_", 1)[1]
+        self.payments[session_id] = PaymentDetails(
+            session_id=session_id, payment_intent_id=f"pi_{number}", customer_name="Priya",
+            customer_email="priya@example.com", card_brand="visa", card_last4="4242", currency="usd",
+            interval="month", gross=900, fee=56, net=844, paid_at=self.clock_time, available_on=self.clock_time,
+            session=opened["session"], customer_id=opened["customer"], subscription_id=f"sub_first_{number}",
+        )
+
+    def read_first_customer(self, customer_id: str) -> FirstClock | None:
+        found = next((c for c in self.first_clocks.values() if c.customer_id == customer_id), None)
+        return FirstClock(found.clock_id, found.created, found.frozen_time) if found else None
+
+    def delete_older_first_clocks(self, session: str, keep_clock_id: str) -> None:
+        kept = self.first_clocks[keep_clock_id]
+        for clock in self.first_clocks_of(session):
+            if clock.clock_id != keep_clock_id and clock.created <= kept.created:
+                del self.first_clocks[clock.clock_id]
+
+    def create_checkout_session(
+        self, price_id: str, success_url: str, cancel_url: str, session: str | None = None, customer: str | None = None
+    ) -> str:
         self.checkouts.append(
-            {"price_id": price_id, "success_url": success_url, "cancel_url": cancel_url, "session": session}
+            {"price_id": price_id, "success_url": success_url, "cancel_url": cancel_url, "session": session,
+             "customer": customer}
         )
         return "https://checkout.stripe.test/c/pay/cs_test_abc"
 

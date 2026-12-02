@@ -38,6 +38,8 @@ def connect(path: str) -> duckdb.DuckDBPyConnection:
     con.execute("ALTER TABLE runs ADD COLUMN IF NOT EXISTS session VARCHAR")
     con.execute("ALTER TABLE upgrades ADD COLUMN IF NOT EXISTS session VARCHAR")
     con.execute("ALTER TABLE payments ADD COLUMN IF NOT EXISTS session VARCHAR")
+    for column in ("customer_id", "subscription_id"):
+        con.execute(f"ALTER TABLE payments ADD COLUMN IF NOT EXISTS {column} VARCHAR")
     # The raw copies carry whose they are: '' is SafePlate, anything else is a visitor's session id.
     for table in ("raw_balance_transactions", "raw_payouts", "raw_subscriptions", "raw_invoices", "raw_invoice_lines"):
         con.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS session VARCHAR DEFAULT ''")
@@ -73,6 +75,14 @@ VISITOR_SCHEMA = """
 CREATE TABLE IF NOT EXISTS visitor_customers (
     customer_id VARCHAR PRIMARY KEY,
     session VARCHAR NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS first_customers (
+    session VARCHAR PRIMARY KEY,
+    customer_id VARCHAR NOT NULL,
+    clock_id VARCHAR NOT NULL,
+    subscription_id VARCHAR NOT NULL,
+    anchor BIGINT NOT NULL
 );
 """
 

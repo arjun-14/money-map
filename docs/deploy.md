@@ -7,6 +7,7 @@ Order matters because the pieces need each other's URLs: Render first, then Verc
 ## 0. Before you start
 
 1. **Give your API key two more permissions.** Stripe Dashboard (sandbox) > Developers > API keys > your `money-map-api` restricted key > edit. Set **Products: Read** and **Prices: Read** (it already has Checkout Sessions write and the payment reads). The pricing page needs these. Without them `/plans` returns a permission error.
+   Subscribing on a visitor's app also needs **Test clocks: write** and **Customers: write**: the customer is put on a test clock before Checkout. [.env.example](../.env.example) lists everything the key uses.
 2. **Optional but better: make a second restricted key for the host** (for example `money-map-api-render`) with the same permissions, so you can revoke the hosted one without touching your laptop's.
 3. **Put the code on GitHub.** Vercel and Render both deploy from a Git repo. Private is fine. (`gh repo create money-map --private --source . --push` does it in one command.)
 

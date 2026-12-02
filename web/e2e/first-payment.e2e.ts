@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { createExampleApp, payWithTestCard, wakeApi } from "./helpers";
+import { createExampleApp, firstClocksOf, onClock, payWithTestCard, sessionOf, wakeApi } from "./helpers";
 
 test.beforeAll(async ({ request }) => wakeApi(request));
 
@@ -66,4 +66,36 @@ test("pay yearly: the success page shows $90.00, the fee, and 'every year'", asy
   // 2.9% of $90.00 is $2.61, plus 30 cents
   await expect(page.getByText("−$2.91")).toBeVisible();
   await expect(page.getByText("$87.09").first()).toBeVisible();
+});
+
+test("the paying customer lives on a test clock, and paying again swaps in a new one", async ({ page, context }) => {
+  test.setTimeout(4 * 60_000);
+  await createExampleApp(page);
+  const session = await sessionOf(context);
+  await page.getByRole("button", { name: "Subscribe monthly" }).click();
+  await payWithTestCard(page, "Cleo Clock");
+  await expect(page.getByText("−$0.56")).toBeVisible({ timeout: 30_000 });
+
+  const [first, ...others] = firstClocksOf(session);
+  expect(others).toEqual([]);
+  const held = onClock(first.id);
+  expect(held.customers.map((c) => c.name)).toEqual(["Cleo Clock"]);
+  expect(held.subscriptions.map((s) => [s.test_clock, s.status])).toEqual([[first.id, "active"]]);
+  expect(held.invoices.map((i) => [i.test_clock, i.amount_paid])).toEqual([[first.id, 900]]);
+
+  // A checkout that is opened and abandoned leaves the paid customer alone.
+  await page.goto("/pricing");
+  await page.getByRole("button", { name: "Pay again (new test customer)" }).first().click();
+  await page.waitForURL(/checkout\.stripe\.com/, { timeout: 60_000 });
+  expect(firstClocksOf(session).map((c) => c.id)).toContain(first.id);
+
+  // Paying again leaves one clock: the new one. The abandoned and the replaced are gone.
+  await page.goto("/pricing");
+  await page.getByRole("button", { name: "Pay again (new test customer)" }).first().click();
+  await payWithTestCard(page, "Nia Next");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Nia Next just subscribed", { timeout: 30_000 });
+  await expect.poll(() => firstClocksOf(session).length, { timeout: 60_000 }).toBe(1);
+  const [kept] = firstClocksOf(session);
+  expect(kept.id).not.toBe(first.id);
+  expect(onClock(kept.id).customers.map((c) => c.name)).toEqual(["Nia Next"]);
 });

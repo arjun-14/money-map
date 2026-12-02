@@ -11,6 +11,7 @@ import re
 
 from api.cleanup import cleanup_expired, remove_visitor
 from api.db import connect
+from api.first_customer import FirstCustomer, FirstCustomerStore
 from api.limits import Limiter
 from api.flow import STEPS, FlowStore, build_models
 from api.ingest import ingest
@@ -73,11 +74,13 @@ def create_app(
     app_limit = Limiter(apps_per_day, 24 * 3600, now)
     price_limit = Limiter(price_changes_per_hour, 3600, now)
     run_limit = Limiter(runs_per_hour, 3600, now)
+    checkout_limit = Limiter(20, 3600, now)  # each visitor checkout makes a clock and a customer in Stripe
     web_url = web_url.rstrip("/")  # a URL pasted into a dashboard often ends in "/"
     con = connect(db_path)
     app.state.con = con  # so tests can close it: every open DuckDB file keeps its own worker threads
     runs = RunStore(con)  # takes a cursor per call: runs are written from a background thread
     runs.mark_interrupted_runs_stalled()
+    first_customers = FirstCustomerStore(con)
     upgrades = UpgradeStore(con)
     flow = FlowStore(con)
     metrics = MetricsStore(con)
@@ -85,6 +88,7 @@ def create_app(
     ingest_lock = threading.Lock()
     start_lock = threading.Lock()
     upgrade_lock = threading.Lock()
+    payment_lock = threading.Lock()  # the webhook and the success page often record the same payment at once
     # Runs take minutes, so they play in a thread. Tests pass an executor that plays inline.
     run_executor = run_executor or (lambda job: threading.Thread(target=job, daemon=True).start())
 
@@ -96,6 +100,27 @@ def create_app(
             f"INSERT OR REPLACE INTO payments ({columns}) VALUES ({placeholders})",
             list(values.values()),
         )
+
+    def record_payment(p) -> None:
+        """Keep a paid checkout. A visitor's also claims its customer's charges and makes them the first customer."""
+        if p.session and not SESSION_FORMAT.fullmatch(p.session):
+            p = replace(p, session=None)
+        with payment_lock:
+            if p.session and p.customer_id:
+                keep_first_customer(p)
+            save_payment(p)  # last: a saved payment is never looked up again, so everything else must have worked
+
+    def keep_first_customer(p) -> None:
+        runs.remember_customers(p.session, [p.customer_id])
+        clock = stripe.read_first_customer(p.customer_id)
+        if clock is None:  # already replaced by a newer payment, so a late event changes nothing
+            return
+        replaced = first_customers.get(p.session)
+        first_customers.save(FirstCustomer(p.session, p.customer_id, clock.clock_id, p.subscription_id, clock.anchor))
+        # The one they replace, and any checkout opened earlier and never paid.
+        stripe.delete_older_first_clocks(p.session, clock.clock_id)
+        if replaced and replaced.customer_id != p.customer_id:
+            runs.forget_customer(replaced.customer_id)
 
     def load_plans(session: str | None = None):
         try:
@@ -305,11 +330,22 @@ def create_app(
             plans_on_sale = []
         if body.price_id not in {p.price_id for p in plans_on_sale}:
             raise HTTPException(status_code=400, detail="Not one of this app's plans.")
+        visitor = {}
+        if session:  # the clock and customer come first: Stripe only puts an object on a clock when it is made
+            if not checkout_limit.hit(session):
+                raise HTTPException(status_code=429, detail="Too many checkouts this hour. Try again later.")
+            try:
+                visitor = {"session": session, "customer": stripe.create_first_customer(session, int(now()))}
+            except stripe_lib.PermissionError:
+                raise HTTPException(
+                    status_code=502,
+                    detail="The API's Stripe key cannot start a checkout on a test clock. Give it Test clocks (write) and Customers (write) in the Stripe Dashboard.",
+                )
         url = stripe.create_checkout_session(
             price_id=body.price_id,
             success_url=f"{web_url}/success?session_id={{CHECKOUT_SESSION_ID}}",
             cancel_url=f"{web_url}/pricing",
-            **({"session": session} if session else {}),
+            **visitor,
         )
         return {"url": url}
 
@@ -383,14 +419,7 @@ def create_app(
             return {"received": True, "handled": False}
         checkout = event["data"]["object"].to_dict()
         session_id = checkout["id"]
-        p = stripe.get_payment_details(session_id)
-        save_payment(p)
-        # A visitor's checkout carries their session. Writing down the customer is how the ledger's charges are claimed.
-        visitor = (checkout.get("metadata") or {}).get("session")
-        if visitor and SESSION_FORMAT.fullmatch(visitor):
-            con.execute("UPDATE payments SET session = ? WHERE session_id = ?", [visitor, session_id])
-            if checkout.get("customer"):
-                runs.remember_customers(visitor, [checkout["customer"]])
+        record_payment(stripe.get_payment_details(session_id))
         con.execute(
             "INSERT INTO stripe_events (event_id, type) VALUES (?, ?)",
             [event["id"], event["type"]],
@@ -406,7 +435,7 @@ def create_app(
             # Not saved yet (webhook still on its way, or the host's disk was wiped):
             # ask Stripe, which is the source of truth, and keep the answer.
             try:
-                save_payment(stripe.get_payment_details(session_id))
+                record_payment(stripe.get_payment_details(session_id))
             except PaymentNotFound:
                 raise HTTPException(status_code=404, detail="Payment not found")
             row = con.execute(

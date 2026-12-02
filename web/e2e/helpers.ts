@@ -63,6 +63,26 @@ export function runCustomersOf(session: string): string[] {
     .map((customer) => customer.id);
 }
 
+export type FirstClock = { id: string; name: string };
+
+/** The test clocks holding one visitor's paying customer, as Stripe lists them. */
+export function firstClocksOf(session: string): FirstClock[] {
+  return stripeList<FirstClock>("test_helpers", "test_clocks", "list").filter(
+    (clock) => clock.name === `Money Map first ${session}`,
+  );
+}
+
+/** The one customer on a clock, with the subscription and invoices that live there too. */
+export function onClock(clockId: string) {
+  const customers = stripeList<{ id: string; name: string }>("customers", "list", "--test-clock", clockId);
+  const [customer] = customers;
+  return {
+    customers,
+    subscriptions: stripeList<{ id: string; test_clock: string; status: string }>("subscriptions", "list", "--customer", customer.id),
+    invoices: stripeList<{ id: string; test_clock: string; amount_paid: number }>("invoices", "list", "--customer", customer.id),
+  };
+}
+
 export function usd(cents: number): string {
   const text = (Math.abs(cents) / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
   return cents < 0 ? `−${text}` : text;
@@ -100,6 +120,10 @@ export async function payWithTestCard(page: Page, name: string, onForm?: () => P
   await form.getByRole("textbox", { name: "ZIP code" }).fill("94107");
   // Skip Stripe Link sign-up, which would ask for a phone number.
   await form.getByRole("checkbox", { name: "Save my information for faster checkout" }).uncheck();
-  await form.getByRole("button", { name: "Subscribe", exact: true }).click();
-  await page.waitForURL(/\/success\?session_id=cs_test_/, { timeout: 60_000 });
+  const subscribe = form.getByRole("button", { name: "Subscribe", exact: true });
+  // Checkout sometimes swallows a click made while it is still looking the email up: nothing is sent, so press again.
+  await expect(async () => {
+    if (/checkout\.stripe\.com/.test(page.url())) await subscribe.click({ timeout: 5_000 }).catch(() => {});
+    await page.waitForURL(/\/success\?session_id=cs_test_/, { timeout: 20_000 });
+  }).toPass({ timeout: 70_000 });
 }

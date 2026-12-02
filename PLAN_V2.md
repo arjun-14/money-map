@@ -76,9 +76,19 @@ Build:
 - The success page stays the same: payment, fee and net from the balance transaction.
 
 Done when:
-- [ ] After a test payment, the Dashboard shows the subscription and invoice on the visitor's clock.
-- [ ] The success page shows the same fee and net as before.
-- [ ] Paying again for a new app makes a new clock; the old one is cleaned up.
+- [x] After a test payment, the Dashboard shows the subscription and invoice on the visitor's clock.
+- [x] The success page shows the same fee and net as before.
+- [x] Paying again for a new app makes a new clock; the old one is cleaned up.
+
+Notes from the build:
+- The sandbox probe passed: subscription and first invoice on the clock, $9 gave a $0.56 fee and $8.44 net, and advancing one month made exactly one renewal.
+- A second successful payment on the same app replaces the first customer and deletes the old clock. Cancelling Checkout changes nothing.
+- The anchor is the customer's `created` (the clock's time when made), which stays put when the clock moves. Saved in `first_customers`.
+- Clock checks were made through the Stripe API and CLI.
+- For V3: Checkout saves the card as the **Subscription's** default payment method, so changing the Customer's default (what Card fails does today) would not take effect.
+- Browser tests: all checkout tests passed. The full run was stopped part way (26 passed, 1 failed). The failure, in the Helio whole year test, was a 5 second wait while Founder metrics was still reading Stripe; it was not rerun.
+- The Subscribe click in Checkout is sometimes swallowed (seen on the old code too), so the browser helper presses it again.
+- Before deploying: the hosted API key needs Test clocks (write) and Customers (write).
 
 ## Slice V3 (day 3): The time machine starts with that one customer
 

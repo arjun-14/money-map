@@ -82,19 +82,14 @@ def test_a_visitors_charges_appear_in_their_flow_and_not_in_safeplates(client, s
 
 
 def test_a_payment_made_through_checkout_is_claimed_by_the_visitor_it_was_tagged_with(client, stripe_fake):
-    import json
+    from dataclasses import replace
 
-    from tests.conftest import deliver
+    from tests.conftest import completed_event, deliver
     from tests.test_webhook import FIRST_PAYMENT
 
     create(client, A, name="TaskTide")
-    stripe_fake.payments["cs_test_1"] = FIRST_PAYMENT
-    body = json.dumps({
-        "id": "evt_visitor", "object": "event", "type": "checkout.session.completed",
-        "data": {"object": {"id": "cs_test_1", "object": "checkout.session",
-                            "customer": "cus_checkout", "metadata": {"session": A}}},
-    }).encode()
-    assert deliver(client, body).status_code == 200
+    stripe_fake.payments["cs_test_1"] = replace(FIRST_PAYMENT, session=A, customer_id="cus_checkout")
+    assert deliver(client, completed_event("evt_visitor", "cs_test_1")).status_code == 200
     stripe_fake.balance_txns = [charge(1), charge(2)]
     stripe_fake.txn_customers = {"txn_charge_1": "cus_checkout"}  # charge 2 is SafePlate's
 

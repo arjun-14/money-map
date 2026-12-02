@@ -87,6 +87,9 @@ class RunStore:
                 "INSERT OR REPLACE INTO visitor_customers (customer_id, session) VALUES (?, ?)", [customer_id, session]
             )
 
+    def forget_customer(self, customer_id: str) -> None:
+        self.con.execute("DELETE FROM visitor_customers WHERE customer_id = ?", [customer_id])
+
     def session_of(self, run_id: str) -> str | None:
         row = self.con.execute("SELECT session FROM runs WHERE run_id = ?", [run_id]).fetchone()
         return row[0] if row else None

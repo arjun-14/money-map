@@ -32,6 +32,18 @@ class PaymentDetails:
     net: int
     paid_at: int  # unix seconds
     available_on: int  # unix seconds
+    session: str | None = None  # the visitor whose app was bought; SafePlate has none
+    customer_id: str | None = None
+    subscription_id: str | None = None
+
+
+@dataclass(frozen=True)
+class FirstClock:
+    """The test clock a first customer was made on, as Stripe tells it."""
+
+    clock_id: str
+    created: int  # real time
+    anchor: int  # the clock's time when the customer was made; stays put when the clock moves on
 
 
 @dataclass(frozen=True)
@@ -346,8 +358,19 @@ class StripeGateway:
         return apps
 
     def delete_visitor_data(self, session: str) -> None:
-        """Remove one visitor's footprint. Stripe will not delete a Product that has Prices, so the app is
-        archived; test clocks can be deleted, which deletes their customers and subscriptions too."""
+        """Remove one visitor's footprint. Test clocks can be deleted, which deletes their customers and
+        subscriptions too; Stripe will not delete a Product that has Prices, so the app is archived. Clocks go
+        first: only a live app is found again, so a failed delete is retried by the next cleanup."""
+        for clock in self._test_clocks():
+            name = clock.name or ""
+            # A visitor's run clock is "Money Map run <id>@<session> <lane>", an upgrade clock ends with the
+            # session, and their first customer's clock is named for the session alone.
+            if (
+                f"@{session} " in name
+                or (name.startswith(self.UPGRADE_CLOCK_PREFIX) and name.endswith(f" {session}"))
+                or name == f"{self.FIRST_CLOCK_PREFIX}{session}"
+            ):
+                self._client.v1.test_helpers.test_clocks.delete(clock.id)
         for p in self._client.v1.products.list(params={"active": True, "limit": 100}).auto_paging_iter():
             if (p.metadata.to_dict() if p.metadata else {}).get("session") != session:
                 continue
@@ -355,11 +378,10 @@ class StripeGateway:
             for price in prices.auto_paging_iter():
                 self._client.v1.prices.update(price.id, params={"active": False})
             self._client.v1.products.update(p.id, params={"active": False})
-        for clock in self._client.v1.test_helpers.test_clocks.list(params={"limit": 100}).auto_paging_iter():
-            name = clock.name or ""
-            # A visitor's run clock is "Money Map run <id>@<session> <lane>", an upgrade clock ends with the session.
-            if f"@{session} " in name or (name.startswith(self.UPGRADE_CLOCK_PREFIX) and name.endswith(f" {session}")):
-                self._client.v1.test_helpers.test_clocks.delete(clock.id)
+
+    def _test_clocks(self) -> list:
+        """Every test clock in the sandbox, read in full before anything is deleted from the list."""
+        return list(self._client.v1.test_helpers.test_clocks.list(params={"limit": 100}).auto_paging_iter())
 
     # Scenario runs: one test clock per customer lane, created fresh for every Play.
     RUN_CLOCK_PREFIX = "Money Map run "
@@ -495,8 +517,7 @@ class StripeGateway:
         return RunMetrics(subscriptions, invoices, lines)
 
     def delete_run_clocks(self, run_id: str) -> None:
-        clocks = self._client.v1.test_helpers.test_clocks.list(params={"limit": 100})
-        for clock in clocks.data:
+        for clock in self._test_clocks():
             name = clock.name or ""
             # "run_id Lane" for SafePlate, "run_id@session Lane" for a visitor.
             if name.startswith(f"{self.RUN_CLOCK_PREFIX}{run_id} ") or name.startswith(f"{self.RUN_CLOCK_PREFIX}{run_id}@"):
@@ -571,8 +592,7 @@ class StripeGateway:
     def delete_upgrade_clocks(self, session: str | None = None) -> None:
         """Deleting a clock deletes its customer and subscription too. Only the caller's own: SafePlate's
         clocks are named with just an id, a visitor's end with their session."""
-        clocks = self._client.v1.test_helpers.test_clocks.list(params={"limit": 100})
-        for clock in clocks.data:
+        for clock in self._test_clocks():
             name = clock.name or ""
             if not name.startswith(self.UPGRADE_CLOCK_PREFIX):
                 continue
@@ -696,10 +716,38 @@ class StripeGateway:
         alive = self._safeplate_customers()
         return rows + self._dated_by_invoice(alive - visitors_customers)
 
-    def create_checkout_session(self, price_id: str, success_url: str, cancel_url: str, session: str | None = None) -> str:
+    # The visitor's paying customer, on a clock of their own. Not named like a run clock: metrics read those.
+    FIRST_CLOCK_PREFIX = "Money Map first "
+
+    def create_first_customer(self, session: str, now: int) -> str:
+        """Made before Checkout, because Stripe only puts a customer on a clock when it creates them. No email
+        and no card: the visitor types both into Checkout."""
+        clock = self._client.v1.test_helpers.test_clocks.create(
+            params={"frozen_time": now, "name": f"{self.FIRST_CLOCK_PREFIX}{session}"}
+        )
+        customer = self._client.v1.customers.create(params={"test_clock": clock.id, "metadata": {"session": session}})
+        return customer.id
+
+    def delete_older_first_clocks(self, session: str, keep_clock_id: str) -> None:
+        """Once a payment lands, the customer it replaces and any earlier unpaid checkout go. A checkout
+        opened after the paid one stays: it may still be paid."""
+        mine = [c for c in self._test_clocks() if c.name == f"{self.FIRST_CLOCK_PREFIX}{session}"]
+        kept = next((c for c in mine if c.id == keep_clock_id), None)
+        if kept is None:
+            return
+        for clock in mine:
+            if clock.id != kept.id and clock.created <= kept.created:
+                self._client.v1.test_helpers.test_clocks.delete(clock.id)
+
+    def create_checkout_session(
+        self, price_id: str, success_url: str, cancel_url: str, session: str | None = None, customer: str | None = None
+    ) -> str:
         tag = {"session": session} if session else {}
+        # An existing customer keeps its own name unless Checkout is told it may write the typed one.
+        buyer = {"customer": customer, "customer_update": {"name": "auto"}} if customer else {}
         checkout = self._client.v1.checkout.sessions.create(
             params={
+                **buyer,
                 "mode": "subscription",
                 "line_items": [{"price": price_id, "quantity": 1}],
                 "success_url": success_url,
@@ -757,4 +805,21 @@ class StripeGateway:
             net=txn.net,
             paid_at=charge.created,
             available_on=txn.available_on,
+            session=getattr(getattr(session, "metadata", None), "session", None),
+            customer_id=getattr(session, "customer", None),
+            subscription_id=getattr(session, "subscription", None),
         )
+
+    def read_first_customer(self, customer_id: str) -> FirstClock | None:
+        """Nothing unless the customer still exists and sits on a first customer's clock."""
+        try:
+            customer = self._client.v1.customers.retrieve(customer_id, params={"expand": ["test_clock"]})
+        except InvalidRequestError as e:
+            if getattr(e, "code", None) == "resource_missing":
+                return None
+            raise
+        clock = getattr(customer, "test_clock", None)
+        if getattr(customer, "deleted", False) or clock is None or not clock.name.startswith(self.FIRST_CLOCK_PREFIX):
+            return None
+        # customer.created is the clock's time when it was made; clock.frozen_time moves with every Play.
+        return FirstClock(clock_id=clock.id, created=clock.created, anchor=customer.created)

@@ -2,6 +2,7 @@
 
 from types import SimpleNamespace
 
+import pytest
 from stripe import StripeObject
 
 from api.gateway import StripeGateway, VisitorApp
@@ -90,6 +91,8 @@ def test_deleting_a_visitors_data_archives_their_app_and_deletes_only_their_cloc
             clock(f"Money Map run r2@{B} Priya", "clk_run_b"),
             clock("Money Map run r3 Priya", "clk_run_sp"),
             clock("Money Map upgrade u3", "clk_up_sp"),
+            clock(f"Money Map first {A}", "clk_first_a"),
+            clock(f"Money Map first {B}", "clk_first_b"),
         ],
         prices=[price("price_a_m", "prod_a", "month", 1200), price("price_b_m", "prod_b", "month", 700)],
     )
@@ -98,8 +101,23 @@ def test_deleting_a_visitors_data_archives_their_app_and_deletes_only_their_cloc
 
     assert ("archive product", "prod_a") in client.writes
     assert ("archive price", "price_a_m") in client.writes
-    assert sorted(w[1] for w in client.writes if w[0] == "clock") == ["clk_run_a", "clk_up_a"]
+    assert sorted(w[1] for w in client.writes if w[0] == "clock") == ["clk_first_a", "clk_run_a", "clk_up_a"]
     assert ("archive product", "prod_b") not in client.writes and ("archive price", "price_b_m") not in client.writes
+
+
+def test_a_clock_that_will_not_delete_leaves_the_app_listed_so_the_next_cleanup_tries_again():
+    client = Stripe([product("prod_a", A, created=100)], clocks=[clock(f"Money Map first {A}", "clk_first_a")])
+
+    def down(clock_id):
+        raise RuntimeError("Stripe is down")
+
+    client.v1.test_helpers.test_clocks.delete = down
+    gateway = StripeGateway(client=client)
+
+    with pytest.raises(RuntimeError):
+        gateway.delete_visitor_data(A)
+
+    assert gateway.list_visitor_apps() == [VisitorApp(A, 100)]
 
 
 def test_a_new_app_remembers_the_prices_it_started_with():
