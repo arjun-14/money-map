@@ -15,20 +15,30 @@ export class PlansError extends Error {
   }
 }
 
-/**
- * The plans of SafePlate, or of one visitor's own app, read live from Stripe through the API.
- * The session is an argument, not read here: a cached function cannot read cookies, and it must be part of the cache key.
- * Short cache so Dashboard edits show up fast.
- */
-export async function getPlans(session?: string): Promise<PlanCatalog> {
-  "use cache";
-  cacheLife("seconds");
+async function fetchPlans(session?: string): Promise<PlanCatalog> {
   const res = await fetch(`${API_URL}/plans`, {
     headers: session ? { Cookie: `${SESSION_COOKIE}=${session}` } : undefined,
+    cache: "no-store",
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new PlansError(body.detail ?? `Plans request failed (${res.status})`, res.status);
   }
   return res.json();
+}
+
+async function cachedSafePlatePlans(): Promise<PlanCatalog> {
+  "use cache";
+  cacheLife("seconds");
+  return fetchPlans();
+}
+
+/**
+ * The plans of SafePlate, or of one visitor's own app, read live from Stripe through the API.
+ * The session is an argument, not read here: a cookie cannot be read inside a cached function.
+ * Only SafePlate's plans are cached (a few seconds, so Dashboard edits show up fast). A visitor's app is never
+ * cached: making a new app reuses the visitor's session id, so a cached answer would show the previous app.
+ */
+export async function getPlans(session?: string): Promise<PlanCatalog> {
+  return session ? fetchPlans(session) : cachedSafePlatePlans();
 }
