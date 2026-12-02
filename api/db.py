@@ -69,6 +69,16 @@ CREATE TABLE IF NOT EXISTS run_months (
     attempts INTEGER NOT NULL,
     PRIMARY KEY (run_id, lane, month)
 );
+
+-- The customers added to a visitor's year, each on a clock of their own. No subscription until they join.
+CREATE TABLE IF NOT EXISTS run_lanes (
+    run_id VARCHAR NOT NULL,
+    lane INTEGER NOT NULL,
+    clock_id VARCHAR NOT NULL,
+    customer_id VARCHAR NOT NULL,
+    subscription_id VARCHAR NOT NULL,
+    PRIMARY KEY (run_id, lane)
+);
 """
 
 # Stripe has one shared ledger, so a balance transaction cannot say which visitor it belongs to.

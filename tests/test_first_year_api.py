@@ -87,11 +87,7 @@ def test_what_they_pay_decides_which_events_they_can_hold(api, stripe_fake):
     assert stripe_fake.advances == []
 
 
-def test_a_visitor_plays_exactly_one_lane_and_safeplate_still_plays_three(api, stripe_fake):
-    paid(api, stripe_fake)
-    three = {"lanes": year()["lanes"] * 3}
-
-    assert start(api, three).status_code == 422
+def test_safeplates_frozen_year_still_needs_its_three_customers(api, stripe_fake):
     assert api.post("/time-machine/runs", json=year()).status_code == 422
 
 
@@ -104,7 +100,7 @@ def test_playing_a_finished_year_again_hands_it_back_without_touching_stripe(db_
     moves = list(stripe_fake.advances)
     stripe_fake.run_customers = None  # any further Stripe read would now crash
 
-    again = start(client, year([{"month": 3, "type": "cancel"}]))
+    again = start(client, year([{"month": 3, "type": "leave"}]))
 
     assert again.json() == played  # and the one run this hour is not asked for twice
     assert stripe_fake.advances == moves
@@ -115,7 +111,7 @@ def test_playing_a_finished_year_again_hands_it_back_without_touching_stripe(db_
 def test_play_after_a_failure_resumes_the_same_year_with_its_own_events(api, stripe_fake):
     paid(api, stripe_fake)
     fail_once(stripe_fake, "advance_run_clock", 5)
-    stopped = start(api, year([{"month": 8, "type": "cancel"}])).json()["run_id"]
+    stopped = start(api, year([{"month": 8, "type": "leave"}])).json()["run_id"]
     assert latest(api).json()["status"] == "failed"
 
     resumed = start(api).json()["run_id"]

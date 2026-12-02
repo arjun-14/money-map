@@ -1,7 +1,26 @@
 import re
 from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 
+import stripe
 from stripe import InvalidRequestError
+
+RATE_LIMIT_RETRIES = 6  # with the SDK's backoff, about twenty seconds of waiting before giving up
+
+
+class PatientHTTPClient(stripe.RequestsClient):
+    """The SDK retries a 429 only when Stripe's header asks it to. A year of ten customers makes enough calls
+    to be rate limited, and one refusal must not end it. A retried write keeps its idempotency key."""
+
+    def _should_retry(self, response, api_connection_error, num_retries, max_network_retries):
+        if response is not None and response[1] == 429 and num_retries < (max_network_retries or 0):
+            return True
+        return super()._should_retry(response, api_connection_error, num_retries, max_network_retries)
+
+
+def _email(name: str) -> str:
+    """A typed name may hold spaces or letters an address cannot."""
+    return f"{'.'.join(re.findall('[a-z0-9]+', name.lower())) or 'customer'}@example.com"
 
 
 class PaymentNotFound(Exception):
@@ -137,6 +156,7 @@ class PayoutRecord:
 class LaneReading:
     invoices: list[RunInvoice]
     subscription_status: str  # "active", "canceled", ...
+    subscription_id: str | None = None  # none until the customer has joined
 
 
 @dataclass(frozen=True)
@@ -271,9 +291,7 @@ class StripeGateway:
 
     def __init__(self, api_key: str | None = None, client=None):
         if client is None:
-            import stripe
-
-            client = stripe.StripeClient(api_key)
+            client = stripe.StripeClient(api_key, http_client=PatientHTTPClient(), max_network_retries=RATE_LIMIT_RETRIES)
         self._client = client
 
     def _product(self, session: str | None = None):
@@ -417,6 +435,40 @@ class StripeGateway:
             handles.append(RunLane(lane["name"], lane["interval"], clock.id, customer.id, sub.id))
         return handles
 
+    # A visitor's added customers: made at the checkout time, subscribed only when they join.
+    def create_lane_customer(self, run_id: str, name: str, session: str, anchor: int) -> tuple[str, str]:
+        """Their own clock (Stripe allows three customers on one) and a customer with a good card."""
+        clock = self._client.v1.test_helpers.test_clocks.create(
+            params={"frozen_time": anchor, "name": f"{self.RUN_CLOCK_PREFIX}{run_id}@{session} {name}"}
+        )
+        customer = self._client.v1.customers.create(
+            params={
+                "name": name,
+                "email": _email(name),
+                "test_clock": clock.id,
+                "payment_method": self.GOOD_CARD,
+                "invoice_settings": {"default_payment_method": self.GOOD_CARD},
+                "metadata": {"session": session},
+            }
+        )
+        return clock.id, customer.id
+
+    def subscribe_lane(self, customer_id: str, interval: str, session: str, anchor: int, starts_at: int) -> str:
+        """Subscribe a customer whose clock stands at `starts_at`, so Stripe charges them that day.
+
+        Where that month has no checkout day (a 31st in February) the renewals are told the real day, or
+        Stripe would keep the shorter one and bill in the wrong column from then on."""
+        params = {
+            "customer": customer_id, "items": [{"price": self._price_id(interval, session)}],
+            "metadata": {"session": session},
+        }
+        first, start = (datetime.fromtimestamp(t, tz=timezone.utc) for t in (anchor, starts_at))
+        if interval == "month" and start.day < first.day:
+            params["billing_cycle_anchor_config"] = {
+                "day_of_month": first.day, "hour": first.hour, "minute": first.minute, "second": first.second,
+            }
+        return self._client.v1.subscriptions.create(params=params).id
+
     def apply_card_fail(self, customer_id: str, subscription_id: str | None = None) -> None:
         """From now on every charge for this customer is declined."""
         self._use_card(self.DECLINING_CARD, customer_id, subscription_id)
@@ -469,7 +521,11 @@ class StripeGateway:
                 billed_at=base.billed_at, attempt_count=base.attempt_count,
                 next_attempt_at=base.next_attempt_at, fee=fee, net=net,
             ))
-        return LaneReading(invoices=readings, subscription_status=subs.data[0].status if subs.data else "none")
+        found = subs.data[0] if subs.data else None
+        return LaneReading(
+            invoices=readings, subscription_status=found.status if found else "none",
+            subscription_id=found.id if found else None,
+        )
 
     def _fee_and_net(self, invoice) -> tuple[int, int]:
         """Invoice -> payment -> charge -> balance transaction. A paid invoice never changes, so remember it."""
@@ -505,9 +561,9 @@ class StripeGateway:
         latest = run_id or run_of(max(clocks, key=lambda c: c.created))
         return self._metrics_of([c for c in clocks if run_of(c) == latest])
 
-    def read_clock_metrics(self, clock_id: str) -> RunMetrics:
-        """The same for one clock: a visitor's year, played on their first customer's."""
-        return self._metrics_of([self._client.v1.test_helpers.test_clocks.retrieve(clock_id)])
+    def read_clock_metrics(self, clock_ids: list[str]) -> RunMetrics:
+        """The same for named clocks: a visitor's year, one clock for each of their customers."""
+        return self._metrics_of([self._client.v1.test_helpers.test_clocks.retrieve(i) for i in clock_ids])
 
     def _metrics_of(self, clocks: list) -> RunMetrics:
         subscriptions, invoices, lines = [], [], []
@@ -561,8 +617,7 @@ class StripeGateway:
         customer = self._client.v1.customers.create(
             params={
                 "name": name,
-                # A typed name may hold spaces or letters an address cannot.
-                "email": f"{'.'.join(re.findall('[a-z0-9]+', name.lower())) or 'customer'}@example.com",
+                "email": _email(name),
                 "test_clock": clock.id,
                 "payment_method": self.GOOD_CARD,
                 "invoice_settings": {"default_payment_method": self.GOOD_CARD},

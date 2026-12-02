@@ -274,6 +274,31 @@ def create_app(
         if not run_limit.hit(session):
             raise HTTPException(status_code=429, detail="That is enough years for now. Try again in a while.")
 
+    def year_lanes(body: Scenario, payer: dict, session: str) -> list[Lane]:
+        """The lanes to play. Who paid is not the browser's to say; everyone else is checked before anything is made."""
+        try:
+            checkout = Lane.model_validate(
+                {**body.lanes[0].model_dump(), "name": payer["name"], "interval": payer["interval"], "join_period": 0}
+            )
+        except ValidationError as e:
+            raise HTTPException(status_code=422, detail=e.errors()[0]["msg"])
+        added = [lane.model_copy(update={"name": lane.name.strip()}) for lane in body.lanes[1:]]
+        lanes = [checkout, *added]
+        refusal = None
+        if any(not lane.name for lane in added):
+            refusal = "Every customer needs a name."
+        elif any(lane.join_period == 0 for lane in added):
+            refusal = "An added customer joins in a later period than the checkout."
+        elif len({lane.name.casefold() for lane in lanes}) != len(lanes):
+            refusal = "Customers need different names, so you can tell them apart."
+        elif any(lane.interval == "year" for lane in added) and not any(
+            p.interval == "year" for p in load_plans(session).plans
+        ):
+            refusal = "Your app has no yearly plan, so everyone added pays monthly."
+        if refusal:
+            raise HTTPException(status_code=422, detail=refusal)
+        return lanes
+
     def start_first_year(body: Scenario, session: str) -> dict:
         """One year per first customer, because their clock only moves forward: a finished one is handed
         back to be replayed, and one that stopped is picked up with the events it started with."""
@@ -281,14 +306,7 @@ def create_app(
         if found is None:
             raise HTTPException(status_code=409, detail="Pay your first dollar first.")
         first, payer = found
-        if len(body.lanes) != 1:
-            raise HTTPException(status_code=422, detail="Your year has one customer: your first one.")
-        try:
-            lane = Lane.model_validate(
-                {**body.lanes[0].model_dump(), "name": payer["name"], "interval": payer["interval"]}
-            )
-        except ValidationError as e:
-            raise HTTPException(status_code=422, detail=e.errors()[0]["msg"])
+        lanes = year_lanes(body, payer, session)
         with start_lock:
             refuse_if_running(session)
             run_id = runs.last_run_id(session, first.customer_id)
@@ -299,7 +317,7 @@ def create_app(
                 runs.reopen(run_id)
             else:
                 run_id = new_run_id()
-                runs.create(run_id, {"lanes": [lane.model_dump()]}, session, first.customer_id)
+                runs.create(run_id, {"lanes": [l.model_dump() for l in lanes]}, session, first.customer_id)
         scenario = runs.scenario_of(run_id)
         play_then_refresh(lambda: play_first_year(stripe, runs, run_id, scenario, first), session)
         return {"run_id": run_id}
@@ -446,7 +464,8 @@ def create_app(
             if session:
                 first = first_customers.get(session)
                 played = first and runs.last_run_id(session, first.customer_id)
-                ingest(stripe, con.cursor(), session, year_clock_id=first.clock_id if played else None)
+                clocks = [first.clock_id, *(clock for clock, _, _ in runs.lanes_of(played).values())] if played else []
+                ingest(stripe, con.cursor(), session, year_clock_ids=clocks)
             else:
                 ingest(stripe, con.cursor(), None, runs.last_run_id())
             build_models(db_path)

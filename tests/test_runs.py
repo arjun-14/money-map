@@ -101,8 +101,8 @@ def test_one_lane_failing_and_another_recovering_in_the_same_month_each_end_in_t
 def test_cancel_event_charges_that_month_and_stops_every_renewal_after_it(client):
     OCT = 10
     scenario = {"lanes": [
-        lane("Priya", "month", [{"month": OCT, "type": "cancel"}]),
-        lane("Marco", "year", [{"month": OCT, "type": "cancel"}]),
+        lane("Priya", "month", [{"month": OCT, "type": "leave"}]),
+        lane("Marco", "year", [{"month": OCT, "type": "leave"}]),
         lane("Lena", "month"),
     ]}
 
@@ -128,9 +128,9 @@ def with_lena_events(events: list[dict], interval: str = "month") -> dict:
 @pytest.mark.parametrize("scenario", [
     with_lena_events([], interval="weekly"),
     with_lena_events([{"month": 0, "type": "fail"}]),
-    with_lena_events([{"month": 12, "type": "cancel"}]),
+    with_lena_events([{"month": 12, "type": "leave"}]),
     with_lena_events([{"month": 3, "type": "refund"}]),
-    with_lena_events([{"month": 3, "type": "fail"}, {"month": 3, "type": "cancel"}]),
+    with_lena_events([{"month": 3, "type": "fail"}, {"month": 3, "type": "leave"}]),
     with_lena_events([{"month": 3, "type": "fail"}], interval="year"),
     with_lena_events([{"month": 3, "type": "recover"}], interval="year"),
     {"lanes": [lane("Priya", "month")]},

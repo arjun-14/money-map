@@ -72,7 +72,7 @@ def test_one_clocks_subscriptions_and_invoices_are_read_for_the_metrics():
         invoices=SimpleNamespace(list=page()),
     ))
 
-    metrics = StripeGateway(client=client).read_clock_metrics("clock_1")
+    metrics = StripeGateway(client=client).read_clock_metrics(["clock_1"])
 
     (found,) = metrics.subscriptions
     assert (found.customer_name, found.amount, found.started_at, found.clock_time) == ("Priya", 900, 100, 500)

@@ -125,10 +125,20 @@ Build:
 - Keep the runs per hour limit.
 
 Done when:
-- [ ] A customer joining in period 5 has no invoice before it and their first invoice in period 5.
-- [ ] A customer who leaves in period 8 has no invoices after it.
-- [ ] 10 customers play a full year without hitting a rate limit; note how long it took in `docs/learning-log.md`.
-- [ ] Two browsers building different years never see each other's customers.
+- [x] A customer joining in period 5 has no invoice before it and their first invoice in period 5.
+- [x] A customer who leaves in period 8 has no invoices after it.
+- [x] 10 customers play a full year without hitting a rate limit; note how long it took in `docs/learning-log.md`.
+- [x] Two browsers building different years never see each other's customers.
+
+Notes from the build:
+- Periods are counted with the checkout as period 1. A real ten customer year took 355 and 351 seconds. Most of that is Stripe advancing the clocks; lanes are read five at a time.
+- Subscribing with a clock exactly at the period start charges that day. For a checkout on the 29th to 31st, a monthly join in a shorter month needs `billing_cycle_anchor_config`, or renewals stay on the shorter day. Probed in the sandbox for the 30th and 31st; the browser runs were anchored on the 2nd.
+- The SDK retries a 429 only when Stripe's header asks, so the gateway's HTTP client now always retries it.
+- The Cancel event is stored as `leave`.
+- Founder metrics and the playground read every clock of the year. Customers not yet played are kept in the browser's localStorage, per first customer.
+- "Active customers at year end" replaces the Refunds card, as in the mockup.
+- Browser tests: `first-payment` and `upgrades` were not run, as their code paths did not change. Of the others, 33 passed in one run. In `time-machine.e2e.ts` 6 of 7 passed and the ten customer test failed on the test's own subscription listing; it passed when rerun after the fix.
+- For V5: paying again leaves the old year's added customers in Where the money goes, and their clocks in Stripe until the app is cleaned up.
 
 ## Slice V5 (day 6): Every page reads only the latest year
 

@@ -15,7 +15,8 @@ RAW_TABLES = ("raw_balance_transactions", "raw_payouts", "raw_subscriptions", "r
 
 def remove_saved_rows(con, session: str) -> None:
     """Everything DuckDB saved for one visitor. SafePlate's rows have no session and are never matched."""
-    con.execute("DELETE FROM run_months WHERE run_id IN (SELECT run_id FROM runs WHERE session = ?)", [session])
+    for table in ("run_months", "run_lanes"):  # these know their run, not their visitor
+        con.execute(f"DELETE FROM {table} WHERE run_id IN (SELECT run_id FROM runs WHERE session = ?)", [session])
     con.execute("DELETE FROM runs WHERE session = ?", [session])
     for table in SESSION_TABLES:
         con.execute(f"DELETE FROM {table} WHERE session = ?", [session])

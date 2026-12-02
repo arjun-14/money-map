@@ -24,11 +24,37 @@ export async function createExampleApp(page: Page) {
   await page.waitForURL(/\/pricing$/, { timeout: 60_000 });
 }
 
-/** Presses Play on the time machine and waits for Stripe to settle the first customer's whole year. */
-export async function playYear(page: Page) {
+/** Presses Play on the time machine and waits for Stripe to settle everyone's whole year. */
+export async function playYear(page: Page, timeout = 8 * 60_000) {
   await page.getByRole("button", { name: "Play the year" }).click();
-  await expect(page.getByRole("button", { name: "Playing…" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Play again" })).toBeVisible({ timeout: 8 * 60_000 });
+  await expect(page.getByRole("button", { name: /^(Playing|Setting up)/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Play again" })).toBeVisible({ timeout });
+}
+
+/** Fills in the add form under the timeline. `join` counts billing days from the checkout one (0). */
+export async function addCustomer(page: Page, name: string, plan: "Monthly" | "Yearly", join: number) {
+  const form = page.getByRole("form", { name: "Add a customer" });
+  await form.getByLabel("Name").fill(name);
+  await form.getByRole("button", { name: new RegExp(`^${plan}`) }).click();
+  await form.getByLabel("Joins on").selectOption(String(join));
+  await form.getByRole("button", { name: "+ Add customer" }).click();
+}
+
+/** One customer's twelve billing days on the time machine. */
+export const daysOf = (page: Page, name: string) =>
+  page.getByRole("group", { name: `${name}, 12 billing periods` }).getByRole("button");
+
+/** The customers added to one visitor's year, each found on their own clock, with what Stripe billed them. */
+export function addedTo(session: string) {
+  return stripeList<FirstClock>("test_helpers", "test_clocks", "list")
+    .filter((clock) => clock.name.startsWith("Money Map run ") && clock.name.includes(`@${session} `))
+    .map((clock) => {
+      const { customers, invoices } = onClock(clock.id);
+      expect(customers).toHaveLength(1);
+      // Stripe leaves cancelled ones out unless asked: someone who left still has theirs.
+      const subscriptions = stripeList<{ id: string; status: string }>("subscriptions", "list", "--customer", customers[0].id, "--status", "all");
+      return { name: customers[0].name, id: customers[0].id, subscriptions, invoices: invoices.sort((a, b) => a.created - b.created) };
+    });
 }
 
 /** Subscribes on Your first dollar with the test card: this makes the visitor's first customer. */

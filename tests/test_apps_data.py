@@ -11,14 +11,14 @@ def year(*cancels):
     intervals = ("month", "year", "month")
     lanes = []
     for name, interval, month in zip(names, intervals, cancels or (None, None, None)):
-        events = [{"month": month, "type": "cancel"}] if month else []
+        events = [{"month": month, "type": "leave"}] if month else []
         lanes.append({"name": name, "interval": interval, "events": events})
     return {"lanes": lanes}
 
 
 def my_year(cancel=None):
     """A visitor's year: their first customer, who may cancel in month `cancel`."""
-    return first_year(*([{"month": cancel, "type": "cancel"}] if cancel else []))
+    return first_year(*([{"month": cancel, "type": "leave"}] if cancel else []))
 
 
 def play_and_ingest(client, session, scenario):

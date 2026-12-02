@@ -106,7 +106,7 @@ def test_a_recover_event_is_paid_by_the_retry_and_later_periods_bill_normally(st
 
 @pytest.mark.parametrize("interval, before", [("month", "paid"), ("year", "covered")])
 def test_cancel_lands_after_that_periods_renewal(stripe_fake, db_path, interval, before):
-    first, store, scenario = first_payer(stripe_fake, db_path, interval, [{"month": 10, "type": "cancel"}])
+    first, store, scenario = first_payer(stripe_fake, db_path, interval, [{"month": 10, "type": "leave"}])
 
     run = play(stripe_fake, store, scenario, first)
 
@@ -155,7 +155,7 @@ def test_a_recovery_cut_short_before_the_good_card_is_finished_on_resume(stripe_
 
 
 def test_a_cancel_cut_short_is_made_on_resume_and_never_twice(stripe_fake, db_path):
-    first, store, scenario = first_payer(stripe_fake, db_path, events=[{"month": 3, "type": "cancel"}])
+    first, store, scenario = first_payer(stripe_fake, db_path, events=[{"month": 3, "type": "leave"}])
     fail_once(stripe_fake, "cancel_subscription", 1)
     assert play(stripe_fake, store, scenario, first)["status"] == "failed"
     fail_once(stripe_fake, "advance_run_clock", 2)  # stops again, now with the subscription cancelled

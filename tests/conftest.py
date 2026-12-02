@@ -81,15 +81,23 @@ class FakeRunCustomer:
     the invoice open after attempt 1 with a next attempt scheduled. A good card by then pays it
     (attempt 2); a card that still declines makes Stripe cancel the subscription."""
 
-    def __init__(self, name: str, interval: str, key: str | None = None, anchor: int = DEC_1_2026):
+    def __init__(
+        self, name: str, interval: str, key: str | None = None, anchor: int = DEC_1_2026, subscribed: bool = True
+    ):
         self.name, self.interval = name, interval
         self.key = key or name  # unique across visitors: ids must not collide in the one shared sandbox
         self.anchor = self.time = anchor
         self.card_declines = False
-        self.status = "active"
+        self.status = "none"
         self.canceled_at: int | None = None
         self.invoices: list[RunInvoice] = []
-        self._bill(anchor)
+        if subscribed:
+            self.subscribe(interval, anchor)
+
+    def subscribe(self, interval: str, anchor: int) -> None:
+        """Starts now and renews on the anchor's day, as the sandbox does with a billing cycle anchor."""
+        self.interval, self.anchor, self.started, self.status = interval, anchor, self.time, "active"
+        self._bill(self.time)
 
     def _paid(self, index: int, at: int, amount: int, attempts: int) -> RunInvoice:
         fee = stripe_fee(amount)
@@ -148,6 +156,7 @@ class FakeStripe:
         self.balance_txns: list[BalanceTxn] = []
         self.app_catalogs: dict[str, PlanCatalog] = {}
         self.run_sessions: list[str | None] = []
+        self.lane_sessions: list[str] = []  # whose app each added customer was made for
         self.clock_time = 1_800_000_000  # "now" for the app and the fake alike, so tests can move time
         self.app_created: dict[str, int] = {}
         self.app_originals: dict[str, dict] = {}
@@ -252,8 +261,11 @@ class FakeStripe:
             [i for i, r in getattr(self, "customer_runs", {}).items() if r == run_id]
         )
 
-    def read_clock_metrics(self, clock_id: str) -> RunMetrics:
-        return self._metrics_of([self.first_clocks[clock_id].customer_id])
+    def read_clock_metrics(self, clock_ids: list[str]) -> RunMetrics:
+        customers = [
+            self.first_clocks[i].customer_id if i in self.first_clocks else i.replace("clock_", "cus_") for i in clock_ids
+        ]
+        return self._metrics_of([c for c in customers if self.run_customers[c].status != "none"])
 
     def _metrics_of(self, customer_ids: list[str]) -> RunMetrics:
         subscriptions, invoices, lines = [], [], []
@@ -261,7 +273,7 @@ class FakeStripe:
             c = self.run_customers[customer_id]
             subscriptions.append(MetricSubscription(
                 f"sub_{c.key}", customer_id, c.name, c.status, c.interval, PRICE[c.interval], "usd",
-                c.anchor, c.canceled_at, c.time,
+                c.started, c.canceled_at, c.time,
             ))
             for inv in c.invoices:
                 paid = inv.status == "paid"
@@ -284,14 +296,30 @@ class FakeStripe:
             self.advances.append((clock_id, frozen_time))
 
     def run_clock_time(self, clock_id: str) -> int:
-        return self.first_clocks[clock_id].frozen_time
+        if clock_id in self.first_clocks:
+            return self.first_clocks[clock_id].frozen_time
+        return self.run_customers[clock_id.replace("clock_", "cus_")].time
+
+    def create_lane_customer(self, run_id: str, name: str, session: str, anchor: int) -> tuple[str, str]:
+        self.lane_sessions.append(session)
+        key = f"{run_id}_{len(self.lane_sessions)}"
+        self.run_customers[f"cus_{key}"] = FakeRunCustomer(name, "month", key, anchor=anchor, subscribed=False)
+        return f"clock_{key}", f"cus_{key}"
+
+    def subscribe_lane(self, customer_id: str, interval: str, session: str, anchor: int, starts_at: int) -> str:
+        customer = self.run_customers[customer_id]
+        assert customer.status == "none", "nobody is subscribed twice"
+        assert customer.time == starts_at, "the clock must stand exactly at the joining day"
+        customer.subscribe(interval, anchor)
+        return f"sub_{customer.key}"
 
     def run_clock_ready(self, clock_id: str) -> bool:
         return True
 
     def read_run_lane(self, customer_id: str) -> LaneReading:
         c = self.run_customers[customer_id]
-        return LaneReading(invoices=list(c.invoices), subscription_status=c.status)
+        subscription_id = None if c.status == "none" else f"sub_{c.key}"
+        return LaneReading(invoices=list(c.invoices), subscription_status=c.status, subscription_id=subscription_id)
 
     def delete_run_clocks(self, run_id: str) -> None:
         self.deleted_runs.append(run_id)

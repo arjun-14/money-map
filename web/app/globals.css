@@ -40,6 +40,7 @@
   --cell-failed: #dc2626;
   --cell-failed-hatch: #fca5a5;
   --cell-ring: #c7d2fe; /* outline on a payment recovered by a retry */
+  --cell-before: #e2e8f0; /* stripes: not a customer yet */
   --refund: #ec4899;
   --refund-text: #be185d;
   --band-net: #c7d2fe; /* money-flow bands: the soft colour of each part */
@@ -85,6 +86,7 @@
   --cell-failed: #f87171;
   --cell-failed-hatch: #7f1d1d;
   --cell-ring: #5a60c8;
+  --cell-before: #2f3a52;
   --refund: #f472b6;
   --refund-text: #f9a8d4;
   --band-net: #2f3470;

@@ -9,8 +9,8 @@ from api.db import connect
 from api.main import create_app
 from tests.conftest import WEBHOOK_SECRET
 from tests.test_apps import A, B, create
-from tests.test_apps_data import pay_and_play, play_and_ingest, year
-from tests.test_apps_scoping import as_visitor
+from tests.test_apps_data import my_year, pay_and_play, play_and_ingest, year
+from tests.test_apps_scoping import as_visitor, pay_first_dollar
 
 DAY = 86400
 TOKEN = "nightly-secret"
@@ -105,6 +105,20 @@ def test_after_cleanup_the_visitors_screens_are_empty_not_stale(api, stripe_fake
     assert as_visitor(api, A, "get", "/metrics").json() == {"currency": "usd", "customers": 0, "months": []}
     assert as_visitor(api, A, "get", "/playground").json()["customers"] == []
     assert as_visitor(api, A, "get", "/time-machine/runs/latest").status_code == 404
+
+
+def test_cleanup_forgets_the_clocks_of_added_customers(api, stripe_fake, db_path):
+    create(api, A, name="Old")
+    pay_first_dollar(api, stripe_fake, A)
+    year = my_year()
+    year["lanes"].append({"name": "Marco", "interval": "month", "join_period": 2, "events": []})
+    play_and_ingest(api, A, year)
+    stripe_fake.clock_time += 2 * DAY
+
+    assert cleanup(api).json()["removed"] == 1
+
+    api.app.state.con.close()  # let the test read the file; the fixture closes it again
+    assert rows(db_path, "SELECT count(*) FROM run_lanes") == [(0,)]
 
 
 def test_cleanup_finds_expired_apps_even_after_the_database_was_wiped(db_path, stripe_fake):

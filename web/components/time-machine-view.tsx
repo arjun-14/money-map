@@ -3,101 +3,67 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
+import { AddCustomerForm } from "@/components/time-machine/add-customer-form";
+import { CELL_LABEL, CELL_STYLE, EVENTS, EventIcon, LEGEND } from "@/components/time-machine/events";
+import { LaneRow } from "@/components/time-machine/lane-row";
 import { Button } from "@/components/ui/button";
 import { useApp } from "@/components/use-app";
 import { formatMoney } from "@/lib/money";
 import { shortDateUtc } from "@/lib/payment";
+import type { Plan } from "@/lib/plans";
 import {
+  EMPTY_DRAFT,
+  MAX_CUSTOMERS,
   MONTHS,
-  cellsFor,
+  activeAtYearEnd,
+  addCustomer,
   clickCell,
+  draftKey,
+  laneTimeline,
+  parseDraft,
   planSteps,
+  progressLabel,
+  removeCustomer,
+  requestLanes,
   sandboxDate,
-  timeline,
   totalsOf,
-  type Cell,
-  declinesCard,
+  type Draft,
   type EventType,
   type FirstCustomer,
-  type PlacedEvent,
+  type Interval,
+  type LaneSpec,
   type Run,
 } from "@/lib/scenario";
 
 const POLL_MS = 1500;
 const REPLAY_MS = 380; // one billing period per tick when a saved year is played again
 
-// The event tray is a registry: later slices add upgrade and refund by adding an entry.
-const EVENTS: { type: EventType; label: string; desc: string; icon: string; style: string }[] = [
-  {
-    type: "fail",
-    label: "Card fails",
-    desc: "Declined, Stripe retries",
-    icon: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M15 9l-6 6M9 9l6 6",
-    style: "border-failure bg-failure-bg text-failure",
-  },
-  {
-    type: "recover",
-    label: "Card fails, then recovers",
-    desc: "Declined, then the retry pays",
-    icon: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M8 12.5l2.7 2.7L16 9.5",
-    style: "border-success bg-success-bg text-success",
-  },
-  {
-    type: "cancel",
-    label: "Cancel",
-    desc: "No renewals after this",
-    icon: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M5.7 5.7l12.6 12.6",
-    style: "border-muted-foreground bg-subtle text-body",
-  },
-];
-
-const CELL_STYLE: Record<Cell, string> = {
-  checkout: "bg-cell-checkout text-cell-checkout-text",
-  paid: "bg-cell-paid",
-  covered: "bg-cell-covered",
-  recovered: "bg-cell-paid outline outline-[3px] outline-cell-ring",
-  pending: "bg-timeline outline outline-2 -outline-offset-2 outline-cell-paid",
-  failed: "bg-[repeating-linear-gradient(90deg,var(--cell-failed)_0_6px,var(--cell-failed-hatch)_6px_10px)]",
-  cancelled: "border border-dashed border-muted-foreground bg-transparent",
-  upcoming: "bg-subtle",
-};
-
-const CELL_LABEL: Record<Cell, string> = {
-  checkout: "paid at checkout",
-  paid: "paid",
-  covered: "covered by a yearly payment",
-  recovered: "paid after a retry",
-  pending: "invoice ready, not charged yet",
-  failed: "payment failed",
-  cancelled: "subscription cancelled",
-  upcoming: "not played yet",
-};
-
-const LEGEND: Cell[] = ["checkout", "paid", "recovered", "covered", "failed", "cancelled"];
-
-const YEARLY_FAIL_REASON = "Yearly customers pay once up front, so a card can't fail this year.";
 const FAILED_TO_LOAD = "Could not reach the API";
 
 const sentenceCase = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const minus = (cents: number, currency: string) => `−${formatMoney(cents, currency)}`;
+const planName = (interval: Interval) => (interval === "year" ? "Yearly" : "Monthly");
+const priceText = (cents: number, currency: string) => formatMoney(cents, currency).replace(/\.00$/, "");
 
 async function readError(res: Response, fallback: string): Promise<string> {
   const body = await res.json().catch(() => ({}));
   return typeof body.detail === "string" ? body.detail : fallback;
 }
 
-function EventIcon({ path }: { path: string }) {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={path} />
-    </svg>
-  );
+/** The browser keeps an unplayed year, so a visit to another page does not lose it. Private mode may refuse. */
+function savedDraft(periods: number[]): Draft {
+  try {
+    return parseDraft(localStorage.getItem(draftKey(periods)));
+  } catch {
+    return EMPTY_DRAFT;
+  }
 }
 
 export function TimeMachineView() {
-  const { brand } = useApp();
+  const { brand, hasYearly } = useApp();
   const [first, setFirst] = useState<FirstCustomer | "none" | null>(null); // null while loading
-  const [draft, setDraft] = useState<PlacedEvent[]>([]); // the events placed before the year is first played
+  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT); // the year being built, before it is first played
+  const [plans, setPlans] = useState<Plan[]>([]); // what a customer added now would pay
   const [selected, setSelected] = useState<EventType | null>(null);
   const [run, setRun] = useState<Run | null>(null);
   const [replay, setReplay] = useState<number | null>(null); // how many periods a replay has revealed
@@ -118,6 +84,7 @@ export function TimeMachineView() {
     Promise.all([read<FirstCustomer>("first-customer"), read<Run>("runs/latest")])
       .then(([payer, latest]) => {
         if (cancelled) return;
+        if (payer) setDraft(savedDraft(payer.periods));
         setRun(latest);
         setFirst(payer ?? "none");
       })
@@ -126,6 +93,17 @@ export function TimeMachineView() {
       cancelled = true;
     };
   }, [read]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/plans", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => !cancelled && body && setPlans(body.plans))
+      .catch(() => {}); // only the prices shown beside the plans depend on it
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Stripe settles a period at a time in the background: keep asking until the year ends.
   useEffect(() => {
@@ -178,37 +156,67 @@ export function TimeMachineView() {
     );
   }
 
-  const { periods } = first;
+  const payer = first;
+  const { periods } = payer;
   const playing = starting || run?.status === "running";
   const done = run?.status === "done";
   const failedRun = run?.status === "failed" || run?.status === "stalled";
-  // A year can only be built once: the customer's clock never moves back.
+  // A year can only be built once: the customers' clocks never move back.
   const locked = playing || run !== null;
-  const events = run ? run.lanes[0].events.map((e) => ({ lane: 0, month: e.month, type: e.type })) : draft;
-  const shown = timeline(first, run?.lanes[0].months ?? [], replay ?? MONTHS);
-  const totals = totalsOf(shown);
-  const cells = cellsFor(shown);
-  const invoiceCount = shown.filter((m) => ["paid", "failed", "pending"].includes(m.status)).length;
-  const declined = shown.some((m) => m.status === "failed");
-  const steps = planSteps([first], events, periods);
-  const price = formatMoney(first.amount, first.currency).replace(/\.00$/, "");
-  const plan = first.interval === "year" ? "Yearly" : "Monthly";
+  const year: Draft = run
+    ? {
+        added: run.lanes.slice(1).map(({ name, interval, join_period }) => ({ name, interval, join_period })),
+        events: run.lanes.flatMap((l, lane) => l.events.map((e) => ({ lane, ...e }))),
+      }
+    : draft;
+  const customers: LaneSpec[] = [{ name: payer.name, interval: payer.interval, join_period: 0 }, ...year.added];
+  const shown = customers.map((_, lane) => laneTimeline(payer, lane, run?.lanes[lane]?.months ?? [], replay ?? MONTHS));
+  const totals = totalsOf(shown.flat());
+  const active = activeAtYearEnd(shown);
+  const steps = planSteps(customers, year.events, periods);
+  const intervals: Interval[] = hasYearly ? ["month", "year"] : ["month"];
+  const priceOf = (interval: Interval) => {
+    const plan = plans.find((p) => p.interval === interval);
+    return plan ? `${planName(interval)} ${priceText(plan.amount, plan.currency)}` : planName(interval);
+  };
+  // What they really pay once Stripe has charged them; before that, today's price.
+  const rowPrice = (lane: number) => {
+    const { interval } = customers[lane];
+    const charged = run?.lanes[lane]?.months.find((m) => m.amount > 0);
+    const amount = lane === 0 ? payer : charged;
+    return amount ? `${planName(interval)} ${priceText(amount.amount, amount.currency)}` : priceOf(interval);
+  };
+
+  function summaryOf(lane: number) {
+    if (!run) return "Not played yet";
+    const count = shown[lane].filter((m) => ["paid", "failed", "pending"].includes(m.status)).length;
+    const declined = shown[lane].some((m) => m.status === "failed");
+    return `${count} ${count === 1 ? "invoice" : "invoices"}${declined ? " · card declined" : ""}`;
+  }
+
+  function change(next: (current: Draft) => Draft) {
+    const changed = next(draft);
+    setDraft(changed);
+    try {
+      localStorage.setItem(draftKey(periods), JSON.stringify(changed));
+    } catch {
+      // The year is still on screen; it just will not survive a reload.
+    }
+  }
 
   async function play() {
     setError(null);
     setSelected(null);
     if (done) {
-      setReplay(1); // what Stripe already did, shown again: the clock stays where it is
+      setReplay(1); // what Stripe already did, shown again: the clocks stay where they are
       return;
     }
     setStarting(true);
     try {
-      const { name, interval } = first as FirstCustomer;
-      const lane = { name, interval, events: events.map(({ month, type }) => ({ month, type })) };
       const res = await fetch("/api/time-machine/runs", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ lanes: [lane] }),
+        body: JSON.stringify({ lanes: requestLanes(payer, year) }),
       });
       if (!res.ok) throw new Error(await readError(res, "Could not start the year"));
       const { run_id } = await res.json();
@@ -223,31 +231,31 @@ export function TimeMachineView() {
     }
   }
 
-  let banner = "Choose an event, then click a billing day to place it. Click a placed event to remove it.";
-  if (selected) banner = `Placing “${EVENTS.find((e) => e.type === selected)?.label}”. Click a billing day after checkout.`;
+  let banner = "Add customers below, pick when they join, then drop events on their billing days.";
+  if (selected) banner = `Placing “${EVENTS.find((e) => e.type === selected)?.label}”. Click a billing day after the customer joins. Click a placed event to remove it.`;
   if (selected && hint) banner = hint;
-  if (playing) banner = "Playing: Stripe settles one billing period at a time, so this takes a minute or two.";
+  if (playing) banner = "Playing: Stripe settles one billing period at a time for every customer, so this takes a few minutes.";
   else if (done) banner = "Done. Every number below comes from the invoices Stripe made. Play again shows this year once more.";
-  else if (failedRun) banner = "This year stopped part way. Its events are kept, and it carries on from where Stripe is.";
+  else if (failedRun) banner = "This year stopped part way. Its customers and events are kept, and it carries on from where Stripe is.";
 
   let playLabel = "Play the year";
   if (failedRun) playLabel = "Resume the year";
   if (done) playLabel = "Play again";
-  if (replay !== null) playLabel = `Playing ${shortDateUtc(periods[replay - 1])}…`;
-  if (playing) playLabel = "Playing…";
+  if (replay !== null) playLabel = `Playing ${shortDateUtc(periods[replay - 1])}, ${replay} of ${MONTHS}`;
+  if (playing) playLabel = progressLabel(run?.status === "running" ? run.lanes[0].months.length : 0, periods);
 
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="text-[13px] font-semibold text-muted-foreground">Time machine · {brand}</div>
-          <h1 className="mt-1.5 text-[32px] font-extrabold tracking-[-0.03em]">Build a year, then play it</h1>
+          <h1 className="mt-1.5 text-[32px] font-extrabold tracking-[-0.03em]">Build a year of customers, then play it</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="rounded-xl border border-border bg-card px-3.5 py-2">
             <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Sandbox date</div>
             <div className="font-mono text-[15px]" aria-live="polite" data-testid="sandbox-date">
-              {sandboxDate(shown, periods)}
+              {sandboxDate(shown[0], periods)}
             </div>
           </div>
           <Button onClick={play} disabled={playing || replay !== null} className="h-auto min-w-[150px] rounded-xl px-[18px] py-3 text-sm font-bold">
@@ -317,10 +325,13 @@ export function TimeMachineView() {
               </button>
             );
           })}
+          <p className="px-1 pt-1.5 text-[11px] leading-normal text-muted-foreground">Upgrades and seats arrive in the next step.</p>
         </section>
 
         <section className="min-w-0 flex-[999_1_560px] rounded-card border border-border bg-card px-5 py-[18px] sm:px-[22px]" aria-label="Billing timeline">
-          <div className="mb-2 text-sm font-extrabold">Your first customer</div>
+          <h2 className="mb-2 text-sm font-extrabold">
+            Customers <span className="font-semibold text-muted-foreground" data-testid="customer-count">· {customers.length} of {MAX_CUSTOMERS}</span>
+          </h2>
           <div className="mb-1 flex gap-1 font-mono text-[10px] text-muted-foreground sm:pl-[166px] sm:pr-[36px]" data-testid="period-heads">
             {periods.map((start, i) => (
               <span key={start} className={`min-w-0 flex-1 text-center ${replay === i + 1 ? "font-bold text-accent-text" : ""}`}>
@@ -330,67 +341,36 @@ export function TimeMachineView() {
               </span>
             ))}
           </div>
-          <div className="flex flex-col gap-2 border-t border-timeline py-3 sm:flex-row sm:items-center sm:gap-1">
-            <div className="flex shrink-0 flex-col items-start gap-1 sm:w-[162px]">
-              <div className="max-w-full truncate text-[15px] font-extrabold">{first.name}</div>
-              <span className="rounded-full bg-success-bg px-[7px] py-[3px] text-[10px] font-extrabold text-success">FIRST PAYMENT</span>
-              <div className="text-xs text-muted-foreground">{plan} {price} · paid at checkout</div>
-              <div className="text-xs text-muted-foreground" data-testid="lane-summary">
-                {run ? `${invoiceCount} ${invoiceCount === 1 ? "invoice" : "invoices"}${declined ? " · card declined" : ""}` : "Not played yet"}
-              </div>
-            </div>
-            <div role="group" aria-label={`${first.name}, 12 billing periods`} className="flex flex-1 gap-1">
-              {cells.map((cell, month) => {
-                const placed = events.find((e) => e.month === month);
-                const def = EVENTS.find((e) => e.type === placed?.type);
-                // A declined card needs a renewal, and a yearly customer has none inside the year.
-                const blocked = !locked && declinesCard(selected) && first.interval === "year" && month > 0;
-                const label = cell === "upcoming" && def ? def.label : CELL_LABEL[cell] + (def ? ` (${def.label})` : "");
-                const name = `${first.name}, ${shortDateUtc(periods[month])}`;
-                return (
-                  <div key={month} className="group relative flex min-w-0 flex-1">
-                    <button
-                      type="button"
-                      aria-label={`${name}: ${label}${blocked ? `. ${YEARLY_FAIL_REASON}` : ""}`}
-                      title={blocked ? undefined : `${name}: ${label}`}
-                      disabled={locked || month === 0}
-                      aria-disabled={blocked || undefined}
-                      onClick={() => {
-                        if (blocked) {
-                          setHint(YEARLY_FAIL_REASON);
-                          return;
-                        }
-                        setHint(null);
-                        setDraft((list) => clickCell(list, 0, month, selected, first.interval));
-                      }}
-                      className={`flex h-11 w-full min-w-0 items-center justify-center rounded-[10px] text-[13px] font-extrabold outline-offset-2 transition-colors focus-visible:outline-2 focus-visible:outline-accent-text ${CELL_STYLE[cell]} ${
-                        def ? `border-2 ${def.style}` : ""
-                      } ${replay === month + 1 ? "ring-[3px] ring-cell-ring" : ""} ${
-                        blocked ? "cursor-not-allowed opacity-50" : month === 0 || locked ? "cursor-default" : "cursor-pointer hover:brightness-95"
-                      }`}
-                    >
-                      {def ? <EventIcon path={def.icon} /> : cell === "checkout" ? <span aria-hidden="true">✓</span> : null}
-                    </button>
-                    {blocked && (
-                      <span
-                        aria-hidden="true"
-                        data-testid={`tip-${month}`}
-                        className={`pointer-events-none absolute bottom-full z-10 mb-1.5 w-max max-w-[240px] rounded-md bg-foreground px-2 py-1 text-center text-xs font-semibold text-background opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 ${
-                          month >= 8 ? "right-0" : month <= 3 ? "left-0" : "left-1/2 -translate-x-1/2"
-                        }`}
-                      >
-                        {YEARLY_FAIL_REASON}
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-            <span title="Paid on Your first dollar, so they stay" className="hidden size-8 shrink-0 items-center justify-center text-muted-foreground sm:flex">
-              <EventIcon path="M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3" />
-              <span className="sr-only">Paid on Your first dollar, so they stay</span>
-            </span>
-          </div>
+          {customers.map((customer, lane) => (
+            <LaneRow
+              key={customer.name}
+              lane={lane}
+              customer={customer}
+              months={shown[lane]}
+              events={year.events}
+              periods={periods}
+              price={rowPrice(lane)}
+              summary={summaryOf(lane)}
+              selected={selected}
+              locked={locked}
+              replay={replay}
+              onCell={(month, blocked) => {
+                setHint(blocked);
+                if (!blocked) change((d) => ({ ...d, events: clickCell(d.events, lane, month, selected, customer) }));
+              }}
+              onRemove={() => change((d) => removeCustomer(d, lane))}
+            />
+          ))}
+          {!locked && (
+            <AddCustomerForm
+              draft={draft}
+              firstName={payer.name}
+              periods={periods}
+              intervals={intervals}
+              priceOf={priceOf}
+              onAdd={(customer) => change((d) => addCustomer(d, payer.name, customer))}
+            />
+          )}
           <ul className="mt-3 flex flex-wrap gap-[18px] border-t border-timeline pt-3 text-xs text-body">
             {LEGEND.map((cell) => (
               <li key={cell} className="flex items-center">
@@ -412,8 +392,8 @@ export function TimeMachineView() {
           <div className="mt-0.5 font-mono text-[23px] text-fee-text" data-testid="total-fees">{minus(totals.fees, first.currency)}</div>
         </div>
         <div className="min-w-[170px] flex-1 rounded-2xl border border-border bg-card px-[18px] py-3.5">
-          <div className="text-[13px] text-muted-foreground">Refunds</div>
-          <div className="mt-0.5 font-mono text-[23px]" data-testid="total-refunds">{minus(0, first.currency)}</div>
+          <div className="text-[13px] text-muted-foreground">Active customers at year end</div>
+          <div className="mt-0.5 font-mono text-[23px]" data-testid="total-active">{active ?? "—"}</div>
         </div>
         <div className="min-w-[170px] flex-1 rounded-2xl bg-key-card px-[18px] py-3.5 text-key-card-foreground">
           <div className="text-[13px] text-key-card-muted">You keep</div>
@@ -434,14 +414,19 @@ export function TimeMachineView() {
               </tr>
             </thead>
             <tbody>
-              <tr data-testid="customer-row" className="border-t border-timeline">
-                <td className="py-2.5 font-semibold">
-                  {first.name} <span className="font-normal text-muted-foreground">· {plan.toLowerCase()}</span>
-                </td>
-                <td className="py-2.5 text-right font-mono">{formatMoney(totals.charged, first.currency)}</td>
-                <td className="py-2.5 text-right font-mono text-fee-text">{minus(totals.fees, first.currency)}</td>
-                <td className="py-2.5 text-right font-mono">{formatMoney(totals.keep, first.currency)}</td>
-              </tr>
+              {customers.map((customer, lane) => {
+                const own = totalsOf(shown[lane]);
+                return (
+                  <tr key={customer.name} data-testid="customer-row" className="border-t border-timeline">
+                    <td className="py-2.5 font-semibold">
+                      {customer.name} <span className="font-normal text-muted-foreground">· {planName(customer.interval).toLowerCase()}</span>
+                    </td>
+                    <td className="py-2.5 text-right font-mono">{formatMoney(own.charged, payer.currency)}</td>
+                    <td className="py-2.5 text-right font-mono text-fee-text">{minus(own.fees, payer.currency)}</td>
+                    <td className="py-2.5 text-right font-mono">{formatMoney(own.keep, payer.currency)}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </section>
@@ -449,7 +434,7 @@ export function TimeMachineView() {
         <section className="min-w-0 flex-[1_1_380px] rounded-card border border-border bg-card px-[22px] py-[18px]">
           <h2 className="mb-1.5 text-sm font-extrabold">What Stripe will do</h2>
           {steps.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Only regular renewals. Add events to see the Stripe calls Money Map will make.</p>
+            <p className="text-sm text-muted-foreground">Only regular renewals. Add customers or events to see the Stripe calls Money Map will make.</p>
           ) : (
             <ul>
               {steps.map((s, i) => (
@@ -464,10 +449,11 @@ export function TimeMachineView() {
       </div>
 
       <section className="rounded-card bg-accent-tint px-[22px] py-[18px] text-sm leading-relaxed text-accent-tint-text">
-        <span className="font-extrabold">What Stripe is doing:</span> {first.name} paid at checkout, and that customer was
-        created on a <span className="font-mono text-[13px]">test clock</span>. Play moves that clock forward one billing
-        period at a time, so the year continues their real <span className="font-mono text-[13px]">Subscription</span> with
-        no second charge. A clock only moves forward: for a fresh year,{" "}
+        <span className="font-extrabold">What Stripe is doing:</span> {payer.name} paid at checkout, and that customer was
+        created on a <span className="font-mono text-[13px]">test clock</span>, so the year continues their real{" "}
+        <span className="font-mono text-[13px]">Subscription</span> with no second charge. Each new customer gets their own
+        clock, and their <span className="font-mono text-[13px]">Subscription</span> starts only when Play reaches the day they
+        join. A clock only moves forward: for a fresh year,{" "}
         <Link href="/pricing" className="font-bold underline">
           pay a new first dollar
         </Link>
