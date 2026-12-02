@@ -44,7 +44,7 @@ test("a monthly first customer: nothing before paying, then 12 invoices on their
   await payFirstDollar(page, "Mona Month");
   await page.goto("/time-machine");
   await expect(cells(page)).toHaveCount(12);
-  await expect(cells(page).first()).toHaveAttribute("aria-label", /^Mona Month, \w{3} \d+: paid at checkout$/);
+  await expect(cells(page).first()).toHaveAttribute("aria-label", /^Mona Month, \w{3}: paid at checkout$/);
   await expect(page.getByTestId("lane-summary")).toHaveText("Not played yet");
   await expect(page.getByTestId("total-charged")).toHaveText("$9.00");
   const before = stripeYear(await sessionOf(context));
@@ -140,13 +140,13 @@ test("a year that stopped early keeps its events and offers to carry on", async 
 
   await expect(page.getByRole("alert").filter({ hasText: "stopped early" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Resume the year" })).toBeEnabled();
-  await expect(page.getByTestId("sandbox-date")).toHaveText("Jan 14, 2027");
+  await expect(page.getByTestId("sandbox-date")).toHaveText("Jan 2027");
   await expect(page.getByRole("button", { name: /^Leaves/ })).toBeDisabled();
-  await expect(cells(page).nth(8)).toHaveAttribute("aria-label", "Priya, Aug 14: Leaves");
+  await expect(cells(page).nth(8)).toHaveAttribute("aria-label", "Priya, Aug: Leaves");
   await expect(page.getByRole("form", { name: "Add a customer" })).toHaveCount(0); // a started year cannot change
 });
 
-test("building a year: customers are added and removed, join on real dates, and are still there after leaving the page", async ({ page }) => {
+test("building a year: customers are added and removed, join in a chosen month, and are still there after leaving the page", async ({ page }) => {
   await createExampleApp(page);
   const periods = Array.from({ length: 12 }, (_, m) => Date.UTC(2026, 11 + m, 14, 12) / 1000);
   await page.route("**/api/time-machine/first-customer", (route) =>
@@ -155,21 +155,24 @@ test("building a year: customers are added and removed, join on real dates, and 
   await page.goto("/time-machine");
   const count = page.getByTestId("customer-count");
   await expect(count).toHaveText("· 1 of 10");
+  await expect(page.getByTestId("period-heads")).toHaveText("DecJanFebMarAprMayJunJulAugSepOctNov");
   await expect(page.getByRole("button", { name: /^Remove / })).toHaveCount(0);
   const form = page.getByRole("form", { name: "Add a customer" });
-  await expect(form.getByLabel("Joins on").locator("option")).toHaveText([
-    "Jan 14", "Feb 14", "Mar 14", "Apr 14", "May 14", "Jun 14", "Jul 14", "Aug 14", "Sep 14", "Oct 14", "Nov 14",
+  await expect(form.getByLabel("Joins in").locator("option")).toHaveText([
+    "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov",
   ]);
+
+  await expect(form.getByLabel("Joins in")).toHaveValue("0"); // the checkout month unless another is picked
 
   await addCustomer(page, "Marco", "Yearly", 3);
   await addCustomer(page, "Lena", "Monthly", 7);
   await expect(count).toHaveText("· 3 of 10");
-  await expect(page.getByTestId("lane-row").nth(1)).toContainText("Yearly $90 · joins Mar 14");
-  await expect(daysOf(page, "Lena").nth(6)).toHaveAttribute("aria-label", "Lena, Jun 14: not a customer yet");
+  await expect(page.getByTestId("lane-row").nth(1)).toContainText("Yearly $90 · joins Mar");
+  await expect(daysOf(page, "Lena").nth(6)).toHaveAttribute("aria-label", "Lena, Jun: not a customer yet");
   await page.getByRole("button", { name: /^Leaves/ }).click();
   await expect(daysOf(page, "Lena").nth(7)).toBeDisabled(); // the joining day itself
   await daysOf(page, "Lena").nth(9).click();
-  await expect(daysOf(page, "Lena").nth(9)).toHaveAttribute("aria-label", "Lena, Sep 14: Leaves");
+  await expect(daysOf(page, "Lena").nth(9)).toHaveAttribute("aria-label", "Lena, Sep: Leaves");
   await expect(page.getByText("Marco joins: create their yearly Subscription")).toBeVisible();
 
   await page.goto("/pricing");
@@ -177,7 +180,7 @@ test("building a year: customers are added and removed, join on real dates, and 
   await expect(count).toHaveText("· 3 of 10");
   await page.getByRole("button", { name: "Remove Marco" }).click();
   await expect(count).toHaveText("· 2 of 10");
-  await expect(daysOf(page, "Lena").nth(9)).toHaveAttribute("aria-label", "Lena, Sep 14: Leaves"); // her event stayed with her
+  await expect(daysOf(page, "Lena").nth(9)).toHaveAttribute("aria-label", "Lena, Sep: Leaves"); // her event stayed with her
 
   await form.getByLabel("Name").fill("priya");
   await expect(form.getByRole("button", { name: "+ Add customer" })).toBeDisabled();
@@ -241,26 +244,29 @@ test("ten customers play a full year: each billed from the day they join, and no
 
 test("two browsers building different years never see each other's customers", async ({ browser }) => {
   const built = await Promise.all(
-    [["Alba Owner", "Marco"], ["Bruno Owner", "Zadie"]].map(async ([owner, added]) => {
+    ([["Alba Owner", "Marco", 0], ["Bruno Owner", "Zadie", 9]] as const).map(async ([owner, added, join]) => {
       const context = await browser.newContext();
       const page = await context.newPage();
       await createExampleApp(page);
       await payFirstDollar(page, owner);
       await page.goto("/time-machine");
-      await addCustomer(page, added, "Monthly", 9);
-      return { owner, added, context, page };
+      await addCustomer(page, added, "Monthly", join);
+      return { owner, added, join, context, page };
     }),
   );
 
   await Promise.all(built.map(({ page }) => playYear(page, 9 * 60_000)));
 
-  for (const [i, { owner, added, context, page }] of built.entries()) {
+  for (const [i, { owner, added, join, context, page }] of built.entries()) {
     const other = built[1 - i];
     await page.reload();
     await expect(page.getByTestId("lane-row")).toHaveCount(2);
     await expect(page.locator("body")).not.toContainText(other.added);
     await expect(page.locator("body")).not.toContainText(other.owner);
-    expect(addedTo(await sessionOf(context)).map((c) => c.name)).toEqual([added]);
+    const [theirs, ...extra] = addedTo(await sessionOf(context));
+    expect([theirs.name, ...extra]).toEqual([added]);
+    expect(theirs.invoices).toHaveLength(12 - join); // from the month they joined, the checkout one included
+    expect(theirs.invoices.every((invoice) => invoice.status === "paid")).toBe(true);
     expect((await page.request.post("/api/ingest", { timeout: 120_000 })).ok()).toBe(true);
     const { customers } = await (await page.request.get("/api/playground")).json();
     expect(customers.map((c: { name: string }) => c.name).sort()).toEqual([added, owner].sort());

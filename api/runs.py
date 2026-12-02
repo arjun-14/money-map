@@ -35,7 +35,7 @@ class Event(BaseModel):
 class Lane(BaseModel):
     name: str = Field(min_length=1, max_length=30)
     interval: Literal["month", "year"]
-    join_period: int = Field(default=0, ge=0, lt=12)  # 0 is the checkout customer
+    join_period: int = Field(default=0, ge=0, lt=12)  # 0 is the checkout day
     events: list[Event] = []
 
     @model_validator(mode="after")
@@ -402,7 +402,11 @@ def play_first_year(gateway, store: RunStore, run_id: str, scenario: dict, first
         saved = store.saved_months(run_id, len(specs))
         for period in range(MONTHS):
             if period not in saved:
-                results = reach(period) if period else read(period, range(len(specs)))
+                if period:
+                    results = reach(period)
+                else:  # nothing has to move: whoever joins on the checkout day is charged as they subscribe
+                    join(period)
+                    results = read(period, range(len(specs)))
                 for lane, found in results.items():
                     store.save_month(run_id, lane, period, found)
             # Leaving lands after that period's renewal is charged, so only later periods are cancelled.

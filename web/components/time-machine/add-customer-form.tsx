@@ -3,8 +3,7 @@
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { shortDateUtc } from "@/lib/payment";
-import { MAX_CUSTOMERS, MONTHS, addRefusal, suggestName, type Draft, type Interval, type LaneSpec } from "@/lib/scenario";
+import { MAX_CUSTOMERS, MONTHS, addRefusal, monthOf, suggestName, type Draft, type Interval, type LaneSpec } from "@/lib/scenario";
 
 type Props = {
   draft: Draft;
@@ -22,7 +21,7 @@ export function AddCustomerForm({ draft, firstName, periods, intervals, priceOf,
   const taken = [firstName, ...draft.added.map((c) => c.name)];
   const [name, setName] = useState(() => suggestName(taken));
   const [interval, setPlan] = useState<Interval>("month");
-  const [join, setJoin] = useState(1);
+  const [join, setJoin] = useState(0);
   const refusal = addRefusal(draft, firstName, name);
   const full = draft.added.length + 1 >= MAX_CUSTOMERS;
 
@@ -60,11 +59,11 @@ export function AddCustomerForm({ draft, firstName, periods, intervals, priceOf,
         </div>
       </div>
       <label className="flex flex-col gap-[5px]">
-        <span className={label}>Joins on</span>
+        <span className={label}>Joins in</span>
         <select value={join} onChange={(e) => setJoin(Number(e.target.value))} className={field}>
-          {periods.slice(1, MONTHS).map((start, i) => (
-            <option key={start} value={i + 1}>
-              {shortDateUtc(start)}
+          {periods.slice(0, MONTHS).map((start, i) => (
+            <option key={start} value={i}>
+              {monthOf(start)}
             </option>
           ))}
         </select>

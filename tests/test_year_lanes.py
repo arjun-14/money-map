@@ -216,3 +216,32 @@ def test_a_renewal_that_is_never_charged_stops_the_year_instead_of_passing_as_do
     assert len(run["lanes"][1]["months"]) == 4  # the unpaid period is not saved
     marco = next(c for c in stripe_fake.run_customers.values() if c.name == "Marco")
     assert marco.status == "active"  # leaving now would strand the draft for good
+
+
+# Joining in period 0: there from the first day, beside the customer who paid at checkout.
+
+def test_a_customer_can_join_on_the_checkout_day_itself(stripe_fake, db_path):
+    first, store, scenario = first_payer(stripe_fake, db_path)
+    add(scenario, store, joiner(join=0))
+
+    run = play(stripe_fake, store, scenario, first)
+
+    assert run["status"] == "done", run["error"]
+    assert statuses(run, 1) == ["paid"] * 12
+    assert billed(stripe_fake, "Marco") == [DEC_14] + [at(2027, m, 14, 15, 32) for m in range(1, 12)]
+    assert run["totals"]["charged"] == 24 * 900
+
+
+@pytest.mark.parametrize("method", ["subscribe_lane", "read_run_lane"])
+def test_a_year_that_stopped_before_its_first_period_was_saved_charges_a_first_day_joiner_once(
+    stripe_fake, db_path, method
+):
+    first, store, scenario = first_payer(stripe_fake, db_path)
+    add(scenario, store, joiner(join=0))
+    fail_once(stripe_fake, method, 1)
+    assert play(stripe_fake, store, scenario, first)["status"] == "failed"
+
+    run = play(stripe_fake, store, scenario, first)
+
+    assert run["status"] == "done", run["error"]
+    assert len(billed(stripe_fake, "Marco")) == 12

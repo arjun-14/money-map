@@ -9,7 +9,6 @@ import { LaneRow } from "@/components/time-machine/lane-row";
 import { Button } from "@/components/ui/button";
 import { useApp } from "@/components/use-app";
 import { formatMoney } from "@/lib/money";
-import { shortDateUtc } from "@/lib/payment";
 import type { Plan } from "@/lib/plans";
 import {
   EMPTY_DRAFT,
@@ -20,6 +19,7 @@ import {
   clickCell,
   draftKey,
   laneTimeline,
+  monthOf,
   parseDraft,
   planSteps,
   progressLabel,
@@ -145,7 +145,7 @@ export function TimeMachineView() {
         <section className="rounded-card border border-border bg-card px-7 py-6" data-testid="no-first-customer">
           <h2 className="text-lg font-extrabold">Pay your first dollar first</h2>
           <p className="mt-1 text-[15px] text-body">
-            The year starts with your first customer, on the day they paid. Subscribe on{" "}
+            The year starts with your first customer, in the month they paid. Subscribe on{" "}
             <Link href="/pricing" className="font-semibold text-accent-text hover:underline">
               Your first dollar
             </Link>
@@ -231,8 +231,8 @@ export function TimeMachineView() {
     }
   }
 
-  let banner = "Add customers below, pick when they join, then drop events on their billing days.";
-  if (selected) banner = `Placing “${EVENTS.find((e) => e.type === selected)?.label}”. Click a billing day after the customer joins. Click a placed event to remove it.`;
+  let banner = "Add customers below, pick when they join, then drop events on their months.";
+  if (selected) banner = `Placing “${EVENTS.find((e) => e.type === selected)?.label}”. Click a month after the customer joins. Click a placed event to remove it.`;
   if (selected && hint) banner = hint;
   if (playing) banner = "Playing: Stripe settles one billing period at a time for every customer, so this takes a few minutes.";
   else if (done) banner = "Done. Every number below comes from the invoices Stripe made. Play again shows this year once more.";
@@ -241,7 +241,7 @@ export function TimeMachineView() {
   let playLabel = "Play the year";
   if (failedRun) playLabel = "Resume the year";
   if (done) playLabel = "Play again";
-  if (replay !== null) playLabel = `Playing ${shortDateUtc(periods[replay - 1])}, ${replay} of ${MONTHS}`;
+  if (replay !== null) playLabel = `Playing ${monthOf(periods[replay - 1])}, ${replay} of ${MONTHS}`;
   if (playing) playLabel = progressLabel(run?.status === "running" ? run.lanes[0].months.length : 0, periods);
 
   return (
@@ -335,9 +335,7 @@ export function TimeMachineView() {
           <div className="mb-1 flex gap-1 font-mono text-[10px] text-muted-foreground sm:pl-[166px] sm:pr-[36px]" data-testid="period-heads">
             {periods.map((start, i) => (
               <span key={start} className={`min-w-0 flex-1 text-center ${replay === i + 1 ? "font-bold text-accent-text" : ""}`}>
-                {shortDateUtc(start).split(" ").map((part) => (
-                  <span key={part} className="block">{part}</span>
-                ))}
+                {monthOf(start)}
               </span>
             ))}
           </div>
@@ -452,7 +450,7 @@ export function TimeMachineView() {
         <span className="font-extrabold">What Stripe is doing:</span> {payer.name} paid at checkout, and that customer was
         created on a <span className="font-mono text-[13px]">test clock</span>, so the year continues their real{" "}
         <span className="font-mono text-[13px]">Subscription</span> with no second charge. Each new customer gets their own
-        clock, and their <span className="font-mono text-[13px]">Subscription</span> starts only when Play reaches the day they
+        clock, and their <span className="font-mono text-[13px]">Subscription</span> starts only when Play reaches the month they
         join. A clock only moves forward: for a fresh year,{" "}
         <Link href="/pricing" className="font-bold underline">
           pay a new first dollar

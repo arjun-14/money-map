@@ -1,6 +1,5 @@
 import { CELL_LABEL, CELL_STYLE, EVENTS, EventIcon } from "@/components/time-machine/events";
-import { shortDateUtc } from "@/lib/payment";
-import { blockedReason, cellsFor, type EventType, type LaneSpec, type PlacedEvent, type RunMonth } from "@/lib/scenario";
+import { blockedReason, cellsFor, monthOf, type EventType, type LaneSpec, type PlacedEvent, type RunMonth } from "@/lib/scenario";
 
 type Props = {
   lane: number; // 0 is the first customer, who paid at checkout
@@ -19,11 +18,11 @@ type Props = {
 
 const LOCK = "M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3";
 
-/** One customer's name and twelve billing days. */
+/** One customer's name and twelve months. */
 export function LaneRow({ lane, customer, months, events, periods, price, summary, selected, locked, replay, onCell, onRemove }: Props) {
   const { name, join_period: join } = customer;
   const first = lane === 0;
-  const cells = cellsFor(months, join);
+  const cells = cellsFor(months, join, first);
 
   return (
     <div data-testid="lane-row" className="flex flex-col gap-2 border-t border-timeline py-2.5 sm:flex-row sm:items-center sm:gap-1">
@@ -31,7 +30,7 @@ export function LaneRow({ lane, customer, months, events, periods, price, summar
         <div className="max-w-full truncate text-[15px] font-extrabold">{name}</div>
         {first && <span className="rounded-full bg-success-bg px-[7px] py-[3px] text-[10px] font-extrabold text-success">FIRST PAYMENT</span>}
         <div className="text-xs text-muted-foreground">
-          {price} · {first ? "paid at checkout" : `joins ${shortDateUtc(periods[join])}`}
+          {price} · {first ? "paid at checkout" : `joins ${monthOf(periods[join])}`}
         </div>
         <div className="text-xs text-muted-foreground" data-testid="lane-summary">{summary}</div>
       </div>
@@ -42,7 +41,7 @@ export function LaneRow({ lane, customer, months, events, periods, price, summar
           const open = !locked && month > join;
           const blocked = open && !placed ? blockedReason(events, lane, month, selected, customer) : null;
           const label = cell === "upcoming" && def ? def.label : CELL_LABEL[cell] + (def ? ` (${def.label})` : "");
-          const title = `${name}, ${shortDateUtc(periods[month])}`;
+          const title = `${name}, ${monthOf(periods[month])}`;
           return (
             <div key={month} className="group relative flex min-w-0 flex-1">
               <button

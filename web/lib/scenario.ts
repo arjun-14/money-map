@@ -1,5 +1,3 @@
-import { shortDateUtc } from "./payment";
-
 export type Cell = "before" | "checkout" | "paid" | "recovered" | "failed" | "pending" | "covered" | "cancelled" | "upcoming";
 
 export type RunMonth = {
@@ -15,14 +13,19 @@ export type RunMonth = {
 export const MONTHS = 12;
 export const MAX_CUSTOMERS = 10; // the first one included
 
+/** A billing period as the screen names it. Stripe has the exact day; the year is easier to read by month. */
+export function monthOf(unix: number): string {
+  return new Date(unix * 1000).toLocaleDateString("en-US", { month: "short", timeZone: "UTC" });
+}
+
 /**
- * One customer's twelve cells. The one who joins in period 0 paid it at checkout, so it shows before Play.
+ * One customer's twelve cells. The first customer paid period 0 at checkout, so it shows before Play.
  * A paid invoice that took more than one attempt was recovered by a retry.
  */
-export function cellsFor(months: RunMonth[], join = 0): Cell[] {
+export function cellsFor(months: RunMonth[], join = 0, first = true): Cell[] {
   return Array.from({ length: MONTHS }, (_, i): Cell => {
     if (i < join) return "before";
-    if (i === 0) return "checkout";
+    if (i === 0 && first) return "checkout";
     const saved = months.find((m) => m.month === i);
     if (!saved || saved.status === "not_joined") return "upcoming";
     return saved.status === "paid" && saved.attempts > 1 ? "recovered" : saved.status;
@@ -101,12 +104,12 @@ export type LaneSpec = { name: string; interval: Interval; join_period: number }
 
 /** What Stripe will be asked to do for each joining and event, in date order. `periods` are the billing days. */
 export function planSteps(lanes: LaneSpec[], events: PlacedEvent[], periods: number[]): { when: string; text: string }[] {
-  const joins = lanes.flatMap(({ name, interval, join_period }) =>
-    join_period === 0
+  const joins = lanes.flatMap(({ name, interval, join_period }, lane) =>
+    lane === 0 // paid at checkout
       ? []
       : [{
           month: join_period,
-          text: `${name} joins: create their ${interval === "year" ? "yearly" : "monthly"} Subscription on their own test clock. Stripe charges the first Invoice that day.`,
+          text: `${name} joins: create their ${interval === "year" ? "yearly" : "monthly"} Subscription on their own test clock. Stripe charges the first Invoice as they join.`,
         }],
   );
   const happenings = [...events]
@@ -124,15 +127,13 @@ export function planSteps(lanes: LaneSpec[], events: PlacedEvent[], periods: num
   // A stable sort, so someone joining is listed before what happens to others that day.
   return [...joins, ...happenings]
     .sort((a, b) => a.month - b.month)
-    .map(({ month, text }) => ({ when: shortDateUtc(periods[month]), text }));
+    .map(({ month, text }) => ({ when: monthOf(periods[month]), text }));
 }
 
-/** The sandbox clock as shown on screen: the latest billing day Stripe has settled. */
+/** The sandbox clock as shown on screen: the latest month Stripe has settled. */
 export function sandboxDate(months: RunMonth[], periods: number[]): string {
   const latest = months.reduce((max, m) => Math.max(max, m.month), 0);
-  return new Date(periods[latest] * 1000).toLocaleDateString("en-US", {
-    month: "short", day: "numeric", year: "numeric", timeZone: "UTC",
-  });
+  return new Date(periods[latest] * 1000).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
 }
 
 export type RunLane = LaneSpec & { events: { month: number; type: EventType }[]; months: RunMonth[] };
@@ -200,7 +201,7 @@ export function parseDraft(raw: string | null): Draft {
     const whole = (n: unknown, from: number, to: number) => Number.isInteger(n) && (n as number) >= from && (n as number) <= to;
     const customersOk =
       added.length < MAX_CUSTOMERS &&
-      added.every((c) => typeof c.name === "string" && ["month", "year"].includes(c.interval) && whole(c.join_period, 1, MONTHS - 1));
+      added.every((c) => typeof c.name === "string" && ["month", "year"].includes(c.interval) && whole(c.join_period, 0, MONTHS - 1));
     const eventsOk = events.every(
       (e) => whole(e.lane, 0, added.length) && whole(e.month, 1, MONTHS - 1) && ["fail", "recover", "leave"].includes(e.type),
     );
@@ -210,11 +211,11 @@ export function parseDraft(raw: string | null): Draft {
   }
 }
 
-/** The button while a year plays. `saved` is how many billing days are done. */
+/** The button while a year plays. `saved` is how many months are done. */
 export function progressLabel(saved: number, periods: number[]): string {
   if (saved === 0) return "Setting up customers…";
   if (saved >= MONTHS) return "Finishing…";
-  return `Playing ${shortDateUtc(periods[saved])}, ${saved + 1} of ${MONTHS}`;
+  return `Playing ${monthOf(periods[saved])}, ${saved + 1} of ${MONTHS}`;
 }
 
 /** Customers still subscribed on the last billing day, or null until the whole year is on screen. */

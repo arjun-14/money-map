@@ -31,16 +31,16 @@ export async function playYear(page: Page, timeout = 8 * 60_000) {
   await expect(page.getByRole("button", { name: "Play again" })).toBeVisible({ timeout });
 }
 
-/** Fills in the add form under the timeline. `join` counts billing days from the checkout one (0). */
+/** Fills in the add form under the timeline. `join` counts months from the checkout one (0). */
 export async function addCustomer(page: Page, name: string, plan: "Monthly" | "Yearly", join: number) {
   const form = page.getByRole("form", { name: "Add a customer" });
   await form.getByLabel("Name").fill(name);
   await form.getByRole("button", { name: new RegExp(`^${plan}`) }).click();
-  await form.getByLabel("Joins on").selectOption(String(join));
+  await form.getByLabel("Joins in").selectOption(String(join));
   await form.getByRole("button", { name: "+ Add customer" }).click();
 }
 
-/** One customer's twelve billing days on the time machine. */
+/** One customer's twelve months on the time machine. */
 export const daysOf = (page: Page, name: string) =>
   page.getByRole("group", { name: `${name}, 12 billing periods` }).getByRole("button");
 

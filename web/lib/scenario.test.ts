@@ -150,8 +150,8 @@ describe("planSteps", () => {
     const steps = planSteps(lanes, [{ lane: 0, month: 10, type: "leave" }, { lane: 0, month: 8, type: "fail" }], PERIODS);
 
     expect(steps).toEqual([
-      { when: "Aug 14", text: "Priya: the renewal is charged to a test card that declines, then Stripe retries it." },
-      { when: "Oct 14", text: "Priya leaves: cancel the Subscription after this period's renewal, so nothing renews after it." },
+      { when: "Aug", text: "Priya: the renewal is charged to a test card that declines, then Stripe retries it." },
+      { when: "Oct", text: "Priya leaves: cancel the Subscription after this period's renewal, so nothing renews after it." },
     ]);
   });
 
@@ -159,15 +159,15 @@ describe("planSteps", () => {
     const customers = [...lanes, { name: "Marco", interval: "year" as const, join_period: 4 }];
 
     expect(planSteps(customers, [{ lane: 0, month: 4, type: "leave" }], PERIODS)).toEqual([
-      { when: "Apr 14", text: "Marco joins: create their yearly Subscription on their own test clock. Stripe charges the first Invoice that day." },
-      { when: "Apr 14", text: "Priya leaves: cancel the Subscription after this period's renewal, so nothing renews after it." },
+      { when: "Apr", text: "Marco joins: create their yearly Subscription on their own test clock. Stripe charges the first Invoice as they join." },
+      { when: "Apr", text: "Priya leaves: cancel the Subscription after this period's renewal, so nothing renews after it." },
     ]);
   });
 
   it("says a recovering card is declined first and a retry about two days later succeeds", () => {
     expect(planSteps(lanes, [{ lane: 0, month: 3, type: "recover" }], PERIODS)).toEqual([
       {
-        when: "Mar 14",
+        when: "Mar",
         text: "Priya: the renewal is declined, then Stripe retries about two days later and the retry succeeds with a good card.",
       },
     ]);
@@ -175,10 +175,28 @@ describe("planSteps", () => {
 });
 
 describe("sandboxDate", () => {
-  it("starts on the checkout day and ticks to the latest billing day Stripe has settled", () => {
-    expect(sandboxDate([], PERIODS)).toBe("Dec 14, 2026");
-    expect(sandboxDate([month(0, "paid"), month(1, "paid"), month(2, "paid")], PERIODS)).toBe("Feb 14, 2027");
-    expect(sandboxDate(Array.from({ length: 12 }, (_, i) => month(i, "paid")), PERIODS)).toBe("Nov 14, 2027");
+  it("starts in the checkout month and ticks to the latest one Stripe has settled, without a day", () => {
+    expect(sandboxDate([], PERIODS)).toBe("Dec 2026");
+    expect(sandboxDate([month(0, "paid"), month(1, "paid"), month(2, "paid")], PERIODS)).toBe("Feb 2027");
+    expect(sandboxDate(Array.from({ length: 12 }, (_, i) => month(i, "paid")), PERIODS)).toBe("Nov 2027");
+  });
+});
+
+describe("an added customer who joins in the checkout month", () => {
+  it("has not paid at checkout: that month is unplayed until Stripe charges it", () => {
+    expect(cellsFor([], 0, false)).toEqual(Array(12).fill("upcoming"));
+    expect(cellsFor([month(0, "paid")], 0, false).slice(0, 2)).toEqual(["paid", "upcoming"]);
+  });
+
+  it("is listed among what Stripe will do, unlike the first customer", () => {
+    const customers = [
+      { name: "Priya", interval: "month" as const, join_period: 0 },
+      { name: "Marco", interval: "month" as const, join_period: 0 },
+    ];
+
+    expect(planSteps(customers, [], PERIODS)).toEqual([
+      { when: "Dec", text: "Marco joins: create their monthly Subscription on their own test clock. Stripe charges the first Invoice as they join." },
+    ]);
   });
 });
 
@@ -270,6 +288,12 @@ describe("keeping an unplayed year in the browser", () => {
     expect(draftKey(PERIODS)).toBe(`money-map:year:${PERIODS[0]}`);
   });
 
+  it("keeps someone who joins in the checkout month", () => {
+    const early: Draft = { added: [{ name: "Marco", interval: "month", join_period: 0 }], events: [] };
+
+    expect(parseDraft(JSON.stringify(early))).toEqual(early);
+  });
+
   it("comes back as it was saved", () => {
     expect(parseDraft(JSON.stringify(draft))).toEqual(draft);
   });
@@ -279,7 +303,7 @@ describe("keeping an unplayed year in the browser", () => {
     "not json",
     "{}",
     JSON.stringify({ added: [{ name: "Marco", interval: "week", join_period: 4 }], events: [] }),
-    JSON.stringify({ added: [{ name: "Marco", interval: "month", join_period: 0 }], events: [] }),
+    JSON.stringify({ added: [{ name: "Marco", interval: "month", join_period: 12 }], events: [] }),
     JSON.stringify({ added: [], events: [{ lane: 3, month: 6, type: "leave" }] }),
     JSON.stringify({ added: [], events: [{ lane: 0, month: 6, type: "cancel" }] }),
   ])("starts empty rather than trust %j", (raw) => {
@@ -288,9 +312,9 @@ describe("keeping an unplayed year in the browser", () => {
 });
 
 describe("while and after playing", () => {
-  it("says which billing day is being played, counting the checkout one", () => {
+  it("says which month is being played, counting the checkout one", () => {
     expect(progressLabel(0, PERIODS)).toBe("Setting up customers…");
-    expect(progressLabel(4, PERIODS)).toBe("Playing Apr 14, 5 of 12");
+    expect(progressLabel(4, PERIODS)).toBe("Playing Apr, 5 of 12");
     expect(progressLabel(12, PERIODS)).toBe("Finishing…");
   });
 

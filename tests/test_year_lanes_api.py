@@ -27,6 +27,16 @@ def test_play_runs_every_added_customer_from_their_joining_period(api, stripe_fa
     assert run["totals"]["charged"] == 12 * 900 + 7 * 900 + 9000
 
 
+def test_an_added_customer_may_join_on_the_checkout_day(api, stripe_fake):
+    paid(api, stripe_fake)
+
+    assert start(api, with_added(joiner(join=0))).status_code == 200
+
+    run = latest(api).json()
+    assert run["status"] == "done", run["error"]
+    assert run["totals"]["charged"] == 24 * 900
+
+
 def test_the_first_customer_always_joins_at_checkout_whatever_the_browser_says(api, stripe_fake):
     paid(api, stripe_fake)
     body = year()
@@ -38,7 +48,6 @@ def test_the_first_customer_always_joins_at_checkout_whatever_the_browser_says(a
 
 
 @pytest.mark.parametrize("lanes, why", [
-    ([joiner(join=0)], "joins in a later period"),
     ([joiner("   ")], "needs a name"),
     ([joiner("priya")], "different names"),
     ([joiner("Marco"), joiner("marco")], "different names"),

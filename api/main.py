@@ -287,8 +287,6 @@ def create_app(
         refusal = None
         if any(not lane.name for lane in added):
             refusal = "Every customer needs a name."
-        elif any(lane.join_period == 0 for lane in added):
-            refusal = "An added customer joins in a later period than the checkout."
         elif len({lane.name.casefold() for lane in lanes}) != len(lanes):
             refusal = "Customers need different names, so you can tell them apart."
         elif any(lane.interval == "year" for lane in added) and not any(

@@ -139,6 +139,7 @@ Notes from the build:
 - "Active customers at year end" replaces the Refunds card, as in the mockup.
 - Browser tests: `first-payment` and `upgrades` were not run, as their code paths did not change. Of the others, 33 passed in one run. In `time-machine.e2e.ts` 6 of 7 passed and the ten customer test failed on the test's own subscription listing; it passed when rerun after the fix.
 - Fixed after the slice: Stripe once held a year's renewals as drafts for 72 hours (their `invoice.created` events were never acknowledged), and Play saved them uncharged. Play now moves those clocks past the hold, and stops the year if a renewal is still uncharged. The hold could not be reproduced on purpose, so this path is covered by the fake Stripe only.
+- Changed after the slice: an added customer may also join in period 0, the checkout month (`join_period` 0 to 11, and the add form's default). The time machine shows months only ("Joins in Apr"), not dates; Stripe and the API still work in exact days.
 - For V5: paying again leaves the old year's added customers in Where the money goes, and their clocks in Stripe until the app is cleaned up.
 
 ## Slice V5 (day 6): Every page reads only the latest year
