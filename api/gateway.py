@@ -639,18 +639,62 @@ class StripeGateway:
         keeping everything else, payouts included.
         """
         if only_customers is not None:
-            billed = self._billed_at(only_customers)
-            rows = []
-            for c in self._customer_charges(only_customers):
-                row = self._balance_txn(c.balance_transaction, c.id)
-                rows.append(replace(row, created=billed.get(getattr(c, "payment_intent", None), row.created)))
-            return rows
-        claimed = {c.id for c in self._customer_charges(exclude_customers)} if exclude_customers else set()
-        return [
-            self._balance_txn(t, getattr(t, "source", None))
-            for t in self._client.v1.balance_transactions.list(params={"limit": 100}).auto_paging_iter()
-            if getattr(t, "source", None) not in claimed
-        ]
+            return self._dated_by_invoice(only_customers)
+        if exclude_customers is None:
+            return [self._balance_txn(t, getattr(t, "source", None)) for t in self._ledger()]
+        return self._safeplate_ledger(exclude_customers)
+
+    def _ledger(self, expand_source: bool = False):
+        params = {"limit": 100, **({"expand": ["data.source"]} if expand_source else {})}
+        return self._client.v1.balance_transactions.list(params=params).auto_paging_iter()
+
+    def _dated_by_invoice(self, customers: set[str]) -> list[BalanceTxn]:
+        """These customers' charges, each dated by its invoice on the sandbox clock instead of the real ledger time."""
+        billed = self._billed_at(customers)
+        rows = []
+        for c in self._customer_charges(customers):
+            if c.balance_transaction is None:
+                continue  # a payment that failed moved no money, so it has no place in the ledger
+            row = self._balance_txn(c.balance_transaction, c.id)
+            rows.append(replace(row, created=billed.get(getattr(c, "payment_intent", None), row.created)))
+        return rows
+
+    def _safeplate_customers(self) -> set[str]:
+        """The customers SafePlate's ledger should show: the ones with no clock (seeded payments), the newest
+        SafePlate year, and its upgrade demo. Visitors' clocks and the years played before are not SafePlate's.
+        Stripe's plain customer list leaves out a clock's customers, so each clock is asked for its own."""
+        keep = {c.id for c in self._client.v1.customers.list(params={"limit": 100}).auto_paging_iter()}
+        clocks = list(self._client.v1.test_helpers.test_clocks.list(params={"limit": 100}).auto_paging_iter())
+        runs = [c for c in clocks if (c.name or "").startswith(self.RUN_CLOCK_PREFIX) and "@" not in c.name]
+        newest = max(runs, key=lambda c: c.created).name.split(" ")[3] if runs else None  # "Money Map run <id> <Lane>"
+        for clock in clocks:
+            name = clock.name or ""
+            if name.startswith(self.UPGRADE_CLOCK_PREFIX):
+                mine = " " not in name[len(self.UPGRADE_CLOCK_PREFIX):]
+            else:
+                mine = clock in runs and name.split(" ")[3] == newest
+            if mine:
+                params = {"test_clock": clock.id, "limit": 100}
+                keep |= {c.id for c in self._client.v1.customers.list(params=params).auto_paging_iter()}
+        return keep
+
+    def _safeplate_ledger(self, visitors_customers: set[str]) -> list[BalanceTxn]:
+        """SafePlate's ledger: the whole sandbox's, without the visitors' apps, and with a played year read once.
+
+        Each Play deletes the clock before it, and that deletes its customers, so a charge whose customer is gone
+        belongs to a year nobody can look at any more: it is left out, as it is for a visitor. The charges of
+        customers that still exist are dated by their invoices, so the year spans its twelve months. Everything
+        that has no customer (the seeded payments, a refund, a dispute, the payouts) keeps its real date."""
+        claimed = {c.id for c in self._customer_charges(visitors_customers)} if visitors_customers else set()
+        rows = []
+        for t in self._ledger(expand_source=True):
+            source = getattr(t, "source", None)
+            source_id = source if isinstance(source, str) or source is None else source.id
+            customer = None if isinstance(source, str) or source is None else getattr(source, "customer", None)
+            if source_id not in claimed and not customer:
+                rows.append(self._balance_txn(t, source_id))
+        alive = self._safeplate_customers()
+        return rows + self._dated_by_invoice(alive - visitors_customers)
 
     def create_checkout_session(self, price_id: str, success_url: str, cancel_url: str, session: str | None = None) -> str:
         tag = {"session": session} if session else {}

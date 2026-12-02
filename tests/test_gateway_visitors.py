@@ -83,6 +83,12 @@ class LedgerWithCharges(LedgerClient):
         ledger = self.v1.balance_transactions.list
         self.v1.balance_transactions.list = lambda params=None: self.ledger_calls.append(params) or ledger(params)
         self.v1.charges = SimpleNamespace(list=self._charges)
+        # A customer with charges is one Stripe still has. Like Stripe, the plain list leaves out a clock's customers.
+        self.clock_customers: set[str] = set()
+        self.v1.customers = SimpleNamespace(list=lambda params=None: ledger_paged(
+            [obj({"id": c}) for c in self.charges_by_customer if (c in self.clock_customers) == bool((params or {}).get("test_clock"))]))
+        self.v1.test_helpers = SimpleNamespace(test_clocks=SimpleNamespace(list=lambda params=None: ledger_paged(
+            [obj({"id": "clk_1", "name": "Money Map run r1 Priya", "created": 1})] if self.clock_customers else [])))
         self.v1.invoices = SimpleNamespace(list=lambda params=None: ledger_paged(self.invoices_by_customer.get(params["customer"], [])))
 
     def _charges(self, params=None):
@@ -121,7 +127,7 @@ def test_safeplate_leaves_out_the_charges_of_visitors_customers_but_keeps_payout
     rows = StripeGateway(client=client).list_balance_transactions(exclude_customers={"cus_visitor"})
 
     assert ids(rows) == {"txn_safeplate", "txn_po"}
-    assert all("expand" not in (p or {}) for p in client.ledger_calls)  # one plain pass over the ledger, as before
+    assert len(client.ledger_calls) == 1  # one pass over the ledger
 
 
 def test_a_customer_stripe_no_longer_has_is_skipped_rather_than_stopping_the_read():
@@ -161,3 +167,56 @@ def test_a_visitors_charge_is_dated_by_the_invoice_on_the_sandbox_clock_not_by_t
     rows = StripeGateway(client=client).list_balance_transactions(only_customers={"cus_visitor"})
 
     assert rows[0].created == simulated != real
+
+
+def test_safeplates_year_is_dated_by_invoice_and_drops_charges_of_customers_stripe_deleted():
+    sim = 1793750400 + 60 * 60 * 24 * 200
+    charge = lambda cid, cust: obj({"id": cid, "object": "charge", "customer": cust, "payment_intent": f"pi_{cid}"})
+    txns = [
+        txn("txn_now", "charge", "charge", 900, 56, charge("ch_now", "cus_now")),      # this year's customer, still there
+        txn("txn_old", "charge", "charge", 900, 56, charge("ch_old", "cus_old")),      # a year played before: customer deleted
+        txn("txn_seed", "charge", "charge", 900, 56, obj({"id": "ch_seed", "object": "charge", "customer": None})),
+        txn("txn_po", "payout", "payout", -844, 0, obj({"id": "po_1", "object": "payout"})),
+    ]
+    client = LedgerWithCharges(txns, {"cus_now": [customer_charge("ch_now", "cus_now", "txn_now")]})
+    client.clock_customers = {"cus_now"}  # the year was played on a test clock
+    client.invoices_by_customer["cus_now"] = [obj({
+        "id": "in_1", "created": sim,
+        "payments": {"data": [{"payment": {"type": "payment_intent", "payment_intent": "pi_ch_now"}}]},
+    })]
+
+    rows = {r.txn_id: r for r in StripeGateway(client=client).list_balance_transactions(exclude_customers=set())}
+
+    assert set(rows) == {"txn_now", "txn_seed", "txn_po"}
+    assert rows["txn_now"].created == sim
+    assert rows["txn_seed"].created == 1793750400  # not tied to a clock: keeps its real date
+
+
+def test_a_failed_charge_has_no_balance_transaction_and_is_left_out():
+    client = ledger_client()
+    failed = obj({"id": "ch_failed", "object": "charge", "customer": "cus_visitor", "balance_transaction": None})
+    client.charges_by_customer["cus_visitor"].append(failed)
+
+    rows = StripeGateway(client=client).list_balance_transactions(only_customers={"cus_visitor"})
+
+    assert ids(rows) == {"txn_mine"}
+
+
+def test_safeplate_shows_only_its_newest_year_not_older_years_or_visitors_clocks():
+    txns, charges, clocks, by_clock = [], {}, [], {}
+    for i, (name, created) in enumerate([
+        ("Money Map run old Priya", 1), ("Money Map run new Priya", 2), ("Money Map run v1@mm_x Priya", 3),
+    ]):
+        cus = f"cus_{i}"
+        txns.append(txn(f"txn_{i}", "charge", "charge", 900, 56, obj({"id": f"ch_{i}", "object": "charge", "customer": cus})))
+        charges[cus] = [customer_charge(f"ch_{i}", cus, f"txn_{i}")]
+        clocks.append(obj({"id": f"clk_{i}", "name": name, "created": created}))
+        by_clock[f"clk_{i}"] = cus
+    client = LedgerWithCharges(txns, charges)
+    client.v1.customers.list = lambda params=None: ledger_paged(
+        [obj({"id": by_clock[params["test_clock"]]})] if (params or {}).get("test_clock") else [])
+    client.v1.test_helpers = SimpleNamespace(test_clocks=SimpleNamespace(list=lambda params=None: ledger_paged(clocks)))
+
+    rows = StripeGateway(client=client).list_balance_transactions(exclude_customers=set())
+
+    assert ids(rows) == {"txn_1"}  # the old year's and the visitor's clocks are not SafePlate's
