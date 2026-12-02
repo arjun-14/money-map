@@ -1,7 +1,15 @@
 """Visitor data lives for 24 hours. Expired apps are found in Stripe itself, so a wiped database cannot hide one."""
 
+import duckdb
+
 MAX_AGE = 24 * 3600
 SESSION_TABLES = ("upgrades", "payments", "visitor_customers")
+# What dbt built from the raw rows. Deleting the raw rows alone leaves these stale until the next build,
+# so a visitor who replaced their app would still see the old app's money on every screen.
+MART_TABLES = (
+    "fct_flow_payouts", "fct_flow_transactions", "fct_metrics_monthly", "fct_period_flow",
+    "fct_playground_customers", "fct_subscription_months",
+)
 RAW_TABLES = ("raw_balance_transactions", "raw_payouts", "raw_subscriptions", "raw_invoices", "raw_invoice_lines")
 
 
@@ -13,6 +21,11 @@ def remove_saved_rows(con, session: str) -> None:
         con.execute(f"DELETE FROM {table} WHERE session = ?", [session])
     for table in RAW_TABLES:
         con.execute(f"DELETE FROM {table} WHERE session = ?", [session])
+    for table in MART_TABLES:
+        try:
+            con.execute(f"DELETE FROM {table} WHERE session = ?", [session])
+        except duckdb.CatalogException:
+            pass  # dbt has not built this one yet: nothing stale to remove
 
 
 def remove_visitor(stripe, con, session: str) -> None:

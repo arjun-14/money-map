@@ -141,3 +141,16 @@ def test_a_failure_while_clearing_never_stops_a_visitor_making_their_app(api, st
     stripe_fake.delete_visitor_data = lambda session: (_ for _ in ()).throw(RuntimeError("Stripe is down"))
 
     assert create(api, B, name="New").status_code == 200
+
+
+def test_replacing_an_app_clears_the_old_apps_numbers_from_every_screen(api, stripe_fake):
+    create(api, A, name="First")
+    play_and_ingest(api, A, year(3, None, None))
+    assert as_visitor(api, A, "get", "/metrics").json()["months"] != []
+    assert as_visitor(api, A, "get", "/playground").json()["customers"] != []
+
+    create(api, A, name="Second")  # same visitor, a new app: no cleanup run, no rebuild
+
+    assert as_visitor(api, A, "get", "/metrics").json()["months"] == []
+    assert as_visitor(api, A, "get", "/playground").json()["customers"] == []
+    assert as_visitor(api, A, "get", "/flow/months").json() == {"months": []}

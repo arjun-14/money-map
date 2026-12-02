@@ -279,7 +279,7 @@ export function FlowView() {
                 {head.lead} <span className="text-accent-text">{head.rest}</span>
               </>
             ) : (
-              `Where does a ${formatMoney(app.original.month, "usd").replace(/\.00$/, "")} payment end up?`
+              app.ready ? `Where does a ${formatMoney(app.original.month, "usd").replace(/\.00$/, "")} payment end up?` : "Where does a payment end up?"
             )}
           </h1>
         </div>

@@ -7,12 +7,11 @@ import { useApp } from "@/components/use-app";
 const linkClass = "text-[13px] font-semibold text-accent-text underline underline-offset-4";
 
 /** Sidebar block: which app the screens are showing, and the way to switch. */
-export function AppSwitcher({ initialBrand = null }: { initialBrand?: string | null }) {
+export function AppSwitcher() {
   const app = useApp();
 
-  // While the app is still being looked up, show what the server already knew.
-  const brand = app.status === "visitor" ? app.brand : app.status === "loading" ? initialBrand : null;
-  if (brand) {
+  if (app.status === "visitor") {
+    const brand = app.brand;
     return (
       <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-subtle p-3" data-testid="app-switcher">
         <div className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted-foreground">Your app</div>

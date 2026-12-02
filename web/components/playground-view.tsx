@@ -88,7 +88,7 @@ export function PlaygroundView() {
   const liveMonth = live.find((p) => p.interval === "month")?.amount;
   const liveYear = live.find((p) => p.interval === "year")?.amount;
   // "Restore" goes back to the prices the app began with: $9 and $90 for SafePlate, the visitor's own for their app.
-  const atOriginal = liveMonth === app.original.month && (liveYear === (app.original.year ?? app.original.month * 10));
+  const atOriginal = !app.ready || liveMonth === app.original.month && (liveYear === (app.original.year ?? app.original.month * 10));
 
   const change = useCallback(async (path: string, body?: object) => {
     setBusy(true);
@@ -180,7 +180,7 @@ export function PlaygroundView() {
             />
             <div className="flex justify-between font-mono text-xs text-muted-foreground">
               <span>${MONTHLY_RANGE.min}</span>
-              <span>today: {liveMonth ? dollars(liveMonth) : "$9"}</span>
+              <span>today: {liveMonth ? dollars(liveMonth) : "…"}</span>
               <span>${MONTHLY_RANGE.max}</span>
             </div>
 
@@ -202,7 +202,7 @@ export function PlaygroundView() {
             />
             <div className="flex justify-between font-mono text-xs text-muted-foreground">
               <span>${YEARLY_RANGE.min}</span>
-              <span>today: {liveYear ? dollars(liveYear) : "$90"}</span>
+              <span>today: {liveYear ? dollars(liveYear) : app.ready && !app.hasYearly ? "no yearly plan" : "…"}</span>
               <span>${YEARLY_RANGE.max}</span>
             </div>
 

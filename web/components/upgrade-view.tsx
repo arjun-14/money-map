@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -153,6 +154,17 @@ export function UpgradeView() {
 
       {!loaded ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
+      ) : !upgrade && app.ready && !app.hasYearly ? (
+        <section className="flex flex-col items-start gap-3 rounded-card border border-border bg-card px-7 py-6" aria-label="Needs a yearly plan">
+          <h2 className="text-lg font-extrabold">Upgrades need a yearly plan</h2>
+          <p className="text-[15px] text-body">
+            {app.brand} only has a monthly price, so there is nothing for a customer to upgrade to. Build a new app with
+            the yearly plan switched on to try this screen.
+          </p>
+          <Link href="/create" className="rounded-xl bg-primary px-[18px] py-3 text-sm font-bold text-primary-foreground">
+            Build a new app
+          </Link>
+        </section>
       ) : !upgrade ? (
         <section className="flex flex-col items-start gap-3 rounded-card border border-border bg-card px-7 py-6" aria-label="Set up">
           <h2 className="text-lg font-extrabold">Start with one customer</h2>
@@ -201,7 +213,7 @@ export function UpgradeView() {
               </div>
             </div>
             <div className="flex justify-between font-mono text-xs text-muted-foreground">
-              <span>Dec 1 · paid {formatMoney(app.original.month, "usd")}</span>
+              <span>Dec 1{app.ready ? ` · paid ${formatMoney(app.original.month, "usd")}` : ""}</span>
               <span>Jan 1 · next renewal</span>
             </div>
           </section>
