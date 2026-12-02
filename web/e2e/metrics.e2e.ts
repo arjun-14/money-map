@@ -121,7 +121,7 @@ test("before a year has been played the page says so and points to the time mach
   );
   await page.goto("/metrics");
 
-  await expect(page.getByTestId("no-metrics")).toContainText("No subscribers to measure yet");
+  await expect(page.getByTestId("no-metrics")).toContainText("Play the time machine first");
   await expect(page.getByTestId("no-metrics").getByRole("link", { name: "time machine" })).toHaveAttribute("href", "/time-machine");
   await expect(page.getByTestId("mrr-chart")).toHaveCount(0);
 });

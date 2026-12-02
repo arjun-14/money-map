@@ -92,26 +92,6 @@ def test_a_visitors_charges_appear_in_their_flow_and_not_in_safeplates(client, s
     assert as_visitor(client, A, "get", "/flow/months").json() == {"months": ["2026-11"]}
 
 
-def test_a_payment_made_through_checkout_is_claimed_by_the_visitor_it_was_tagged_with(client, stripe_fake):
-    from dataclasses import replace
-
-    from tests.conftest import completed_event, deliver
-    from tests.test_webhook import FIRST_PAYMENT
-
-    create(client, A, name="TaskTide")
-    stripe_fake.payments["cs_test_1"] = replace(FIRST_PAYMENT, session=A, customer_id="cus_checkout")
-    assert deliver(client, completed_event("evt_visitor", "cs_test_1")).status_code == 200
-    stripe_fake.balance_txns = [charge(1), charge(2)]
-    stripe_fake.txn_customers = {"txn_charge_1": "cus_checkout"}  # charge 2 is SafePlate's
-
-    as_visitor(client, A, "post", "/ingest")
-    as_visitor(client, None, "post", "/ingest")
-
-    assert as_visitor(client, A, "get", "/flow", params={"month": "2026-11"}).json()["counts"]["charges"] == 1
-    assert as_visitor(client, None, "get", "/flow", params={"month": "2026-11"}).json()["counts"]["charges"] == 1
-    assert as_visitor(client, A, "get", "/flow/transactions", params={"month": "2026-11", "step": "charges"}).json()["rows"][0]["txn_id"] == "txn_charge_1"
-
-
 def test_a_visitor_has_no_payouts_because_stripe_pays_out_the_whole_account(client, stripe_fake):
     from tests.flow_data import november
 

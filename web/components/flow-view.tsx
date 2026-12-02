@@ -3,6 +3,7 @@
 import { ChevronDown } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import { PlayFirst } from "@/components/play-first";
 import { Button } from "@/components/ui/button";
 import { useApp } from "@/components/use-app";
 import {
@@ -331,12 +332,7 @@ export function FlowView() {
       ) : months === null ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : months.length === 0 ? (
-        <section className="rounded-card border border-border bg-card px-7 py-6">
-          <h2 className="text-lg font-extrabold">No money has moved yet</h2>
-          <p className="mt-1 text-[15px] text-body">
-            Make a payment on the pricing page, then choose Refresh from Stripe to read your balance transactions.
-          </p>
-        </section>
+        <PlayFirst testId="no-flow" then="to see where its money goes." already="Choose Refresh from Stripe." />
       ) : (
         flow && (
           <>

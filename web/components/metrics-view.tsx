@@ -3,6 +3,7 @@
 import { ChevronDown } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import { PlayFirst } from "@/components/play-first";
 import { Button } from "@/components/ui/button";
 import { useApp } from "@/components/use-app";
 import { formatMoney } from "@/lib/money";
@@ -193,21 +194,15 @@ export function MetricsView() {
       ) : metrics === null ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : !current ? (
-        <section className="rounded-card border border-border bg-card px-7 py-6" data-testid="no-metrics">
-          <h2 className="text-lg font-extrabold">No subscribers to measure yet</h2>
-          <p className="mt-1 text-[15px] text-body">
-            Play a year in the{" "}
-            <a href="/time-machine" className="font-semibold text-accent-text hover:underline">
-              time machine
-            </a>
-            , then choose Refresh from Stripe. These numbers are read from that year&apos;s subscriptions and invoices.
-          </p>
-        </section>
+        <PlayFirst
+          testId="no-metrics"
+          then="and its subscriptions and invoices are measured here."
+          already="Choose Refresh from Stripe."
+        />
       ) : (
         <>
           <p className="-mt-2 text-[13px] text-muted-foreground" data-testid="coverage">
             The latest time machine year: {metrics.customers} customers, read from Stripe&apos;s subscriptions and invoices.
-            Play a new year, then refresh.
           </p>
 
           <div className="flex flex-wrap gap-4">

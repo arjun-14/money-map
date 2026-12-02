@@ -116,13 +116,22 @@ test("the money flow chart and the month picker work, in light and dark mode", a
   await page.screenshot({ path: "e2e/results/where-money-goes-dark.png", fullPage: true });
 });
 
+test("before a year has been played the page says so and points to the time machine", async ({ page }) => {
+  await page.route("**/api/flow/months", (route) => route.fulfill({ contentType: "application/json", body: '{"months":[]}' }));
+  await page.goto("/where-money-goes");
+
+  await expect(page.getByTestId("no-flow")).toContainText("Play the time machine first");
+  await expect(page.getByTestId("no-flow").getByRole("link", { name: "time machine" })).toHaveAttribute("href", "/time-machine");
+  await expect(page.getByTestId("sankey")).toHaveCount(0);
+});
+
 test("when the API cannot be read, the page says so and offers a retry instead of claiming no money moved", async ({ page }) => {
   await page.route("**/api/flow/months", (route) => route.fulfill({ status: 404, contentType: "application/json", body: '{"detail":"Not Found"}' }));
   await page.goto("/where-money-goes");
 
   const message = page.locator("p[role=alert]"); // Next adds its own alert for route changes
   await expect(message).toHaveText("Not Found");
-  await expect(page.getByText("No money has moved yet")).toHaveCount(0);
+  await expect(page.getByTestId("no-flow")).toHaveCount(0);
 
   await page.unroute("**/api/flow/months");
   await page.getByRole("button", { name: "Try again" }).click();

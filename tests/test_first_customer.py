@@ -9,7 +9,7 @@ from api.main import create_app
 from tests.conftest import WEBHOOK_SECRET, completed_event, deliver
 from tests.test_apps import A, B, create
 from tests.test_apps_data import charge
-from tests.test_apps_scoping import as_visitor, price_of
+from tests.test_apps_scoping import as_visitor, first_year, price_of
 
 
 @pytest.fixture
@@ -113,7 +113,7 @@ def test_a_replaced_customers_charge_leaves_the_money_pages(api, stripe_fake):
     stripe_fake.balance_txns = [charge(1), charge(2)]
     stripe_fake.txn_customers = {"txn_charge_1": "cus_first_1", "txn_charge_2": "cus_first_2"}
 
-    as_visitor(api, A, "post", "/ingest")
+    assert as_visitor(api, A, "post", "/time-machine/runs", json=first_year()).status_code == 200  # plays, then ingests
 
     rows = as_visitor(api, A, "get", "/flow/transactions", params={"month": "2026-11", "step": "charges"}).json()["rows"]
     assert [r["txn_id"] for r in rows] == ["txn_charge_2"]

@@ -14,7 +14,7 @@ from api.db import connect
 from api.first_customer import FirstCustomer, FirstCustomerStore
 from api.limits import Limiter
 from api.flow import STEPS, FlowStore, build_models
-from api.ingest import ingest
+from api.ingest import Year, ingest, is_copied, save_copied_year
 from api.metrics import MetricsStore
 from api.playground import PlaygroundStore
 from api.runs import MONTHS, Lane, RunStore, Scenario, new_run_id, period_start, play_first_year, play_year
@@ -26,6 +26,7 @@ from api.upgrades import (
 
 SESSION_COOKIE = "mm_session"
 SESSION_FORMAT = re.compile(r"mm_[A-Za-z0-9]{22}")
+NOTHING_TO_SHOW = "no-year"  # not a session id, so no saved row matches it
 
 
 class AppRequest(BaseModel):
@@ -456,17 +457,34 @@ def create_app(
         )
         return {"url": url}
 
+    def played_year(session: str) -> Year | None:
+        """The latest year of the visitor's current first customer, once it is finished."""
+        first = first_customers.get(session)
+        run_id = first and runs.last_run_id(session, first.customer_id)
+        if not run_id or runs.get(run_id)["status"] != "done":
+            return None
+        clocks = [first.clock_id, *(clock for clock, _, _ in runs.lanes_of(run_id).values())]
+        return Year(run_id, {first.customer_id} | runs.customers_of(run_id), clocks)
+
     def refresh_flow(session: str | None = None) -> None:
         """Copy one app's Stripe data into DuckDB, then rebuild the dbt models over everything."""
         with ingest_lock:
             if session:
-                first = first_customers.get(session)
-                played = first and runs.last_run_id(session, first.customer_id)
-                clocks = [first.clock_id, *(clock for clock, _, _ in runs.lanes_of(played).values())] if played else []
-                ingest(stripe, con.cursor(), session, year_clock_ids=clocks)
+                year = played_year(session)
+                ingest(stripe, con.cursor(), session, year=year)
+                build_models(db_path)
+                save_copied_year(con.cursor(), session, year)
             else:
                 ingest(stripe, con.cursor(), None, runs.last_run_id())
-            build_models(db_path)
+                build_models(db_path)
+
+    def screen_session(session: str | None = Depends(current_session)) -> str | None:
+        """Whose rows the money screens read. A visitor's are shown only while they are a copy of their
+        latest finished year: nothing re-reads Stripe when they pay again, so an older copy can be there."""
+        if session is None:
+            return None
+        year = played_year(session)
+        return session if year and is_copied(con.cursor(), session, year) else NOTHING_TO_SHOW
 
     def refresh_at_start() -> None:
         # The free host wipes DuckDB on restart, so rebuild it from Stripe. A failure must not stop the API.
@@ -489,26 +507,26 @@ def create_app(
         return month
 
     @app.get("/flow/months")
-    def flow_months(session: str | None = Depends(current_session)):
+    def flow_months(session: str | None = Depends(screen_session)):
         return {"months": flow.months(session)}
 
     @app.get("/flow")
-    def flow_for_month(month: str, session: str | None = Depends(current_session)):
+    def flow_for_month(month: str, session: str | None = Depends(screen_session)):
         return flow.month(checked_month(month), session)
 
     @app.get("/flow/transactions")
-    def flow_transactions(month: str, step: str, session: str | None = Depends(current_session)):
+    def flow_transactions(month: str, step: str, session: str | None = Depends(screen_session)):
         if step not in STEPS:
             raise HTTPException(status_code=422, detail=f"Step must be one of {', '.join(STEPS)}.")
         return flow.transactions(checked_month(month), step, session)
 
     @app.get("/metrics")
-    def founder_metrics(session: str | None = Depends(current_session)):
+    def founder_metrics(session: str | None = Depends(screen_session)):
         """Month by month for the latest time machine run, oldest first. Empty until a year has been played."""
         return metrics.read(session)
 
     @app.get("/playground")
-    def pricing_playground(session: str | None = Depends(current_session)):
+    def pricing_playground(session: str | None = Depends(screen_session)):
         """The latest year's customers with their real charges. Empty until a year has been played."""
         return playground.read(session)
 

@@ -100,7 +100,7 @@ test("before a year has been played the page says so and points to the time mach
   );
   await page.goto("/playground");
 
-  await expect(page.getByTestId("no-customers")).toBeVisible();
+  await expect(page.getByTestId("no-customers")).toContainText("Play the time machine first");
   await expect(page.getByTestId("no-customers").getByRole("link", { name: "time machine" })).toHaveAttribute("href", "/time-machine");
 });
 

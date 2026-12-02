@@ -150,8 +150,17 @@ Build:
 - Where the money goes, Founder metrics and Pricing playground show an empty state ("Play the time machine first") until a year has been played.
 
 Done when:
-- [ ] Play one year, then a different year: Where the money goes, Founder metrics and Pricing playground show only the second.
-- [ ] dbt tests pass after each run.
+- [x] Play one year, then a different year: Where the money goes, Founder metrics and Pricing playground show only the second.
+- [x] dbt tests pass after each run.
+
+Notes from the build:
+- A year is shown only once it is finished. While one runs, or after it fails, the three pages say "Play the time machine first". Paying again empties them at once.
+- A visitor's ingest reads the latest year's customers: the first customer plus those saved with that `run_id`. The upgrade demo's customer belongs to no year, so its charges no longer show in Where the money goes.
+- `copied_years` records which year DuckDB was built from, and the pages show nothing unless it is the current one. Without it an older year could show between paying again and the next refresh, or after a failed build.
+- Checked in a real browser against the sandbox (`latest-year.e2e.ts`): two years on one app, 19 charges and 2 customers each time, only the second year's names afterwards. `POST /ingest`, which runs `dbt build` with its tests, answered ok after each. The spec took 6.7 minutes.
+- Not done: paying again leaves the old year's test clocks in Stripe until the app is cleaned up.
+- Browser tests: only affected specs were run. Setup, metrics, playground, where money goes and new app workflow: 17 of 17. Two tests from create app and one from time machine: 3 of 3. `latest-year` passed after two mistakes in the new spec were fixed. `first-payment`, `upgrades`, `no-app` and the other create app and time machine tests were not run.
+- Local sandbox: 41 test apps were deleted by hand during the slice, after repeated browser runs filled the cap of 25.
 
 ## Slice V6 (days 7 to 8): Upgrades and seats inside the time machine
 

@@ -132,12 +132,18 @@ class RunStore:
         ).fetchall()
         return {lane: (clock, customer, subscription) for lane, clock, customer, subscription in rows}
 
-    def remember_customers(self, session: str, customer_ids: list[str]) -> None:
+    def remember_customers(self, session: str, customer_ids: list[str], run_id: str | None = None) -> None:
         """Stripe has one ledger for the sandbox: these customers' charges belong to this visitor's app."""
         for customer_id in customer_ids:
             self.con.execute(
-                "INSERT OR REPLACE INTO visitor_customers (customer_id, session) VALUES (?, ?)", [customer_id, session]
+                "INSERT OR REPLACE INTO visitor_customers (customer_id, session, run_id) VALUES (?, ?, ?)",
+                [customer_id, session, run_id],
             )
+
+    def customers_of(self, run_id: str) -> set[str]:
+        """The customers added for one year."""
+        rows = self.con.execute("SELECT customer_id FROM visitor_customers WHERE run_id = ?", [run_id]).fetchall()
+        return {r[0] for r in rows}
 
     def forget_customer(self, customer_id: str) -> None:
         self.con.execute("DELETE FROM visitor_customers WHERE customer_id = ?", [customer_id])
@@ -317,7 +323,7 @@ def play_first_year(gateway, store: RunStore, run_id: str, scenario: dict, first
                 made[lane] = (clock_id, customer_id, "")
             handles.append(RunLane(spec["name"], spec["interval"], *made[lane]))
             store.save_lane(run_id, lane, handles[lane])
-            store.remember_customers(first.session, [handles[lane].customer_id])
+            store.remember_customers(first.session, [handles[lane].customer_id], run_id)
 
         def advance(targets: dict[int, int]) -> None:
             """Move every lane's clock that is not there yet, then wait for all of them together."""

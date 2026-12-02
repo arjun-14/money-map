@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { PlayFirst } from "@/components/play-first";
 import { Button } from "@/components/ui/button";
 import { useApp } from "@/components/use-app";
 import { formatMoney } from "@/lib/money";
@@ -148,17 +149,11 @@ export function PlaygroundView() {
       ) : data === null ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : customers.length === 0 ? (
-        <section className="rounded-card border border-border bg-card px-7 py-6" data-testid="no-customers">
-          <h2 className="text-lg font-extrabold">No customers to rerun yet</h2>
-          <p className="mt-1 text-[15px] text-body">
-            Play a year in the{" "}
-            <a href="/time-machine" className="font-semibold text-accent-text hover:underline">
-              time machine
-            </a>
-            , then open the founder metrics and choose Refresh from Stripe. The playground reruns that year&apos;s real charges at the
-            price you pick.
-          </p>
-        </section>
+        <PlayFirst
+          testId="no-customers"
+          then="and its real charges are rerun here at the price you pick."
+          already="Open Founder metrics and choose Refresh from Stripe."
+        />
       ) : (
         <>
           <section className="flex flex-col gap-[18px] rounded-card border border-border bg-card p-7">

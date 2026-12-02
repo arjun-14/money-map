@@ -3,7 +3,7 @@
 import duckdb
 
 MAX_AGE = 24 * 3600
-SESSION_TABLES = ("upgrades", "payments", "visitor_customers", "first_customers")
+SESSION_TABLES = ("upgrades", "payments", "visitor_customers", "first_customers", "copied_years")
 # What dbt built from the raw rows. Deleting the raw rows alone leaves these stale until the next build,
 # so a visitor who replaced their app would still see the old app's money on every screen.
 MART_TABLES = (

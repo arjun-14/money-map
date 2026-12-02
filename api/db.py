@@ -40,6 +40,8 @@ def connect(path: str) -> duckdb.DuckDBPyConnection:
     # Set on a visitor's year: it continues that first customer, so paying again leaves it behind.
     con.execute("ALTER TABLE runs ADD COLUMN IF NOT EXISTS first_customer_id VARCHAR")
     con.execute("ALTER TABLE payments ADD COLUMN IF NOT EXISTS session VARCHAR")
+    # The year an added customer was made for. The first customer is in every year of their app, so has none.
+    con.execute("ALTER TABLE visitor_customers ADD COLUMN IF NOT EXISTS run_id VARCHAR")
     for column in ("customer_id", "subscription_id"):
         con.execute(f"ALTER TABLE payments ADD COLUMN IF NOT EXISTS {column} VARCHAR")
     # The raw copies carry whose they are: '' is SafePlate, anything else is a visitor's session id.
@@ -95,6 +97,12 @@ CREATE TABLE IF NOT EXISTS first_customers (
     clock_id VARCHAR NOT NULL,
     subscription_id VARCHAR NOT NULL,
     anchor BIGINT NOT NULL
+);
+
+-- Which year each visitor's rows in the raw tables and marts were built from.
+CREATE TABLE IF NOT EXISTS copied_years (
+    session VARCHAR PRIMARY KEY,
+    run_id VARCHAR NOT NULL
 );
 """
 
