@@ -9,7 +9,9 @@
     "lint": "eslint",
     "test": "vitest run",
     "e2e": "playwright test",
-    "walk": "playwright test -c playwright.deployed.config.ts"
+    "walk": "playwright test -c playwright.deployed.config.ts journey",
+    "demo": "playwright test -c playwright.deployed.config.ts demo",
+    "demo:video": "node e2e/deployed/make-video.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

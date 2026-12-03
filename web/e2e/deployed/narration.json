@@ -1,0 +1,9 @@
+{
+  "create": "This is Money Map. I pay for my own app, then fast forward a year of customers. One click fills in an example, and creating it makes a real product on a Stripe sandbox, with a nine dollar monthly plan and a ninety dollar yearly plan.",
+  "pay": "Now I am the first customer. This is real Stripe Checkout, paid with a test card, so no real money moves. Stripe takes the payment, tells the app with a webhook, and sends me back.",
+  "fee": "Nine dollars paid. Stripe keeps fifty six cents, and eight forty four waits in my balance. This customer lives on a test clock, a pretend now that I can move forward.",
+  "build": "I add three more customers, each joining in a different month. One pays yearly. One has a card that fails, then recovers. And one leaves in August.",
+  "play": "Play. Stripe moves every test clock forward one billing period at a time. It raises each invoice, charges the card, and retries the one that was declined. Nothing here is simulated by the app: these are Stripe's own invoices. At the end of the year: three hundred thirty three dollars charged, eighteen oh three in fees.",
+  "flow": "Where the money goes follows each month. In March the yearly payment arrives, and you can see the fee taken out of it.",
+  "metrics": "Founder metrics ends the year at twenty five fifty of monthly recurring revenue, from three subscribers. Every number comes from Stripe. That is one year, followed from the first dollar to the balance."
+}
