@@ -9,7 +9,7 @@
 Launch an app. Get paid. Fast forward twelve months.<br>
 Then follow **every single cent** from your customer to your balance.
 
-## [▶ Try it live](https://money-map-two-zeta.vercel.app)
+## [▶ Try it live](https://moneymap.arjunadukathil.com)
 
 <sub>No sign up. No setup. Real Stripe sandbox, so no real money moves.<br>First visit may take a minute while the server wakes.</sub>
 

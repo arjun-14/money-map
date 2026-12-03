@@ -1,6 +1,6 @@
 # Demo script: "I pay for my own app, then fast forward a year of customers"
 
-Under 5 minutes on https://money-map-two-zeta.vercel.app. Everything runs on a Stripe sandbox: no real money moves.
+Under 5 minutes on https://moneymap.arjunadukathil.com. Everything runs on a Stripe sandbox: no real money moves.
 
 ## Before you start
 

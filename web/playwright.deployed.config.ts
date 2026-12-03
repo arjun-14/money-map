@@ -1,7 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
 // One visitor's journey on the public link: `npm run walk`. Set WEB_URL=http://localhost:3000 to walk `make dev`.
-const web = process.env.WEB_URL ?? "https://money-map-two-zeta.vercel.app";
+const web = process.env.WEB_URL ?? "https://moneymap.arjunadukathil.com";
 // The free Render API sleeps when idle. The web app forwards this, so one address wakes both.
 process.env.API_HEALTH_URL ??= `${web}/api/health`;
 

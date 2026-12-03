@@ -24,7 +24,7 @@ Order matters because the pieces need each other's URLs: Render first, then Verc
 1. Vercel > **Add New > Project** > import the same repo.
 2. Set **Root Directory** to `web`. The framework is detected as Next.js.
 3. Add an environment variable `API_URL` = your Render URL (no trailing slash).
-4. Deploy and note the **production domain** (Project > Settings > Domains, for example `https://money-map-two-zeta.vercel.app`). Do not use the long per-deployment URL (`money-<hash>-<team>.vercel.app`): those sit behind Vercel Authentication by default, so anyone without your login is redirected to a sign-in page.
+4. Deploy and note the **production domain** (Project > Settings > Domains, for example `https://moneymap.arjunadukathil.com`). Do not use the long per-deployment URL (`money-<hash>-<team>.vercel.app`): those sit behind Vercel Authentication by default, so anyone without your login is redirected to a sign-in page.
 
 ## 3. Tell the API where the web app lives
 
