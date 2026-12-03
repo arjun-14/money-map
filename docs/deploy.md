@@ -6,16 +6,14 @@ Order matters because the pieces need each other's URLs: Render first, then Verc
 
 ## 0. Before you start
 
-1. **Give your API key two more permissions.** Stripe Dashboard (sandbox) > Developers > API keys > your `money-map-api` restricted key > edit. Set **Products: Write** and **Prices: Write** (it already has Checkout Sessions write and the payment reads). Creating an app makes a Product and its Prices, cleanup archives them, and the pricing page reads them. Without these, creating an app fails with a permission error.
-   Subscribing on a visitor's app also needs **Test clocks: write** and **Customers: write**: the customer is put on a test clock before Checkout. [.env.example](../.env.example) lists everything the key uses.
-2. **Optional but better: make a second restricted key for the host** (for example `money-map-api-render`) with the same permissions, so you can revoke the hosted one without touching your laptop's.
-3. **Put the code on GitHub.** Vercel and Render both deploy from a Git repo. Private is fine. (`gh repo create money-map --private --source . --push` does it in one command.)
+1. **Check your API key's permissions.** The host uses the same restricted key as your laptop. [.env.example](../.env.example) lists everything it needs; if the app works locally against the sandbox, the key is ready.
+2. **Put the code on GitHub.** Vercel and Render both deploy from a Git repo. Private is fine. (`gh repo create money-map --private --source . --push` does it in one command.)
 
 ## 1. Render (the API)
 
 1. Render dashboard > **New > Blueprint** > pick the repo. It reads `render.yaml` and proposes the `money-map-api` web service on the **Free** plan.
 2. When it asks for the secret values, enter:
-   - `STRIPE_API_KEY`: the restricted key from step 0.
+   - `STRIPE_API_KEY`: your restricted key.
    - `STRIPE_WEBHOOK_SECRET`: type `whsec_placeholder` for now (you get the real one in step 4).
    - `WEB_URL`: type `https://placeholder.invalid` for now (real value in step 3).
 3. Deploy. When it is live, open `https://<your-service>.onrender.com/health`. You should see `{"ok":true}`.
@@ -46,10 +44,10 @@ Stop `make dev`, then from the repo:
 
 ```
 cd web
-WEB_URL=https://<your-app>.vercel.app API_HEALTH_URL=https://<your-service>.onrender.com/health npx playwright test
+npm run walk
 ```
 
-The test wakes the API first, then pays monthly and yearly with the 4242 test card.
+The walk wakes the API, then does what a visitor does in a real browser: creates an app, pays with the 4242 test card, plays a year and follows the money, checking the totals against Stripe (it needs the Stripe CLI logged in to the same sandbox). Walk another address with `WEB_URL=https://<your-app>.vercel.app npm run walk`. Each walk makes a real app in the sandbox.
 
 To confirm Stripe reached the webhook: Stripe Dashboard > Developers > Webhooks > your endpoint > recent deliveries should show `200` for `checkout.session.completed`.
 
@@ -63,4 +61,5 @@ To confirm Stripe reached the webhook: Stripe Dashboard > Developers > Webhooks 
 ## Where the money goes
 
 - **Key permissions.** The API key needs **Balance transaction sources: Read**.
-- **Nothing to persist.** The Render free plan wipes DuckDB on restart. "Refresh from Stripe" reads the visitor's year again.
+- **A restart loses the year.** The Render free plan wipes DuckDB when it restarts or sleeps. The payment can be read again from Stripe by reopening its success page, but a played year is not brought back: subscribe again and play a new one.
+- **"The sandbox is full"**: the host allows 25 live apps (`MAX_LIVE_APPS`), counted across the whole sandbox, so apps made by local browser tests count too. They are deleted after 24 hours.

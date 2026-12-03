@@ -429,9 +429,9 @@ export function TimeMachineView() {
                     <td className="py-2.5 font-semibold">
                       {customer.name} <span className="font-normal text-muted-foreground">· {planName(customer.interval).toLowerCase()}</span>
                     </td>
-                    <td className="py-2.5 text-right font-mono">{formatMoney(own.charged, payer.currency)}</td>
-                    <td className="py-2.5 text-right font-mono text-fee-text">{minus(own.fees, payer.currency)}</td>
-                    <td className="py-2.5 text-right font-mono">{formatMoney(own.keep, payer.currency)}</td>
+                    <td className="py-2.5 pl-2 text-right font-mono whitespace-nowrap">{formatMoney(own.charged, payer.currency)}</td>
+                    <td className="py-2.5 pl-2 text-right font-mono whitespace-nowrap text-fee-text">{minus(own.fees, payer.currency)}</td>
+                    <td className="py-2.5 pl-2 text-right font-mono whitespace-nowrap">{formatMoney(own.keep, payer.currency)}</td>
                   </tr>
                 );
               })}

@@ -53,7 +53,7 @@ export default function Welcome() {
           {/* Page-coloured and soft-edged, so the floating dots fade out before they reach the text. */}
           <div className="flex flex-col items-center gap-3.5 rounded-[40px] bg-background shadow-[0_0_32px_32px_var(--background)]">
             <h1 className="max-w-[760px] text-[52px] font-extrabold leading-[1.08] tracking-[-0.04em]">
-              Follow every dollar from your customer to your bank
+              Follow every dollar from your customer to your balance
             </h1>
             <p className="max-w-[620px] text-lg leading-relaxed text-body">
               Create your own pretend SaaS on a real Stripe sandbox. Subscribe, fast forward a year, and see exactly

@@ -16,7 +16,7 @@ const dmMono = DM_Mono({
 
 export const metadata: Metadata = {
   title: "Money Map",
-  description: "Follow every dollar from customer to bank, on a Stripe sandbox.",
+  description: "Follow every dollar from customer to balance, on a Stripe sandbox.",
 };
 
 // Runs before first paint: light unless the visitor saved dark.

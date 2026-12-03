@@ -78,7 +78,7 @@ function Step({
           <div className={titleClass}>{title}</div>
           <div className="text-[13px] text-muted-foreground">{sub}</div>
         </div>
-        <div className={`font-mono ${amountClass}`}>{amount}</div>
+        <div className={`whitespace-nowrap font-mono ${amountClass}`}>{amount}</div>
       </div>
     </li>
   );
@@ -145,8 +145,8 @@ export function PaymentView({ sessionId }: { sessionId: string | null }) {
             <Step
               last
               dot="var(--dot-end)"
-              title="Lands in your bank"
-              sub={`Payout expected from ${shortDateUtc(p.available_on)}`}
+              title="Available in your balance"
+              sub={`From ${shortDateUtc(p.available_on)}`}
               amount={money(p.net)}
               amountClass="text-[22px] font-medium"
               titleClass="font-bold"

@@ -69,17 +69,23 @@ export async function sessionOf(context: BrowserContext): Promise<string> {
   return (await context.cookies()).find((c) => c.name === "mm_session")!.value;
 }
 
+/** The CLI now and then fails once, in a run that makes many calls: try again, and say why if it keeps failing. */
+function stripeCli(args: string[], attempts = 3): string {
+  try {
+    return execFileSync("stripe", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  } catch (error) {
+    if (attempts <= 1) throw new Error(`stripe ${args.join(" ")} failed: ${(error as { stderr?: string }).stderr}`);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2_000);
+    return stripeCli(args, attempts - 1);
+  }
+}
+
 /** Every row of a Stripe CLI list, so expected numbers come from Stripe and never from the app. */
 export function stripeList<T>(...args: string[]): T[] {
   const rows: T[] = [];
   let after: string | undefined;
   for (;;) {
-    const page = JSON.parse(
-      execFileSync("stripe", [...args, "--limit", "100", ...(after ? ["--starting-after", after] : [])], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      }),
-    );
+    const page = JSON.parse(stripeCli([...args, "--limit", "100", ...(after ? ["--starting-after", after] : [])]));
     rows.push(...page.data);
     if (!page.has_more) return rows;
     after = page.data[page.data.length - 1].id;

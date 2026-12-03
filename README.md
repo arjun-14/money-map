@@ -42,3 +42,9 @@ To put it on the internet (Vercel for the web app, Render for the API, plus a St
 
 `make e2e` drives a real browser against your sandbox. It needs `make dev` running; repeated runs fill the
 limit on live apps, so start it as `MAX_LIVE_APPS=200 APPS_PER_DAY=100 make dev`.
+
+The public site shares the sandbox and allows 25 live apps, so after a lot of local browser runs it can answer
+"The sandbox is full" until the test apps expire.
+
+`npm --prefix web run walk` walks one visitor's whole journey on the public link and checks the totals against
+Stripe. `WEB_URL=http://localhost:3000` walks `make dev` instead.
