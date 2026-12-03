@@ -32,7 +32,7 @@ This plan hides SafePlate (its code is frozen and removed in the last slice) and
 | Customer limit | 10, including the first. Keeps a year to a few minutes and stays within sandbox rate limits. |
 | Events | Card fails, Fails then recovers, Leaves. No upgrade or seat events. |
 | Latest run only | Every customer row carries the `run_id` it was made for; ingest reads only the latest run's customers plus the first customer's checkout charge. |
-| Clocks only move forward | After a year is played, the first customer's clock sits at the end of it. "Play again" replays saved results; starting a fresh year needs a new first payment. |
+| Clocks only move forward | After a year is played, the first customer's clock sits at the end of it. The saved year stays on screen; "Start a fresh year" leads to a new first payment. |
 
 ## Slices at a glance
 

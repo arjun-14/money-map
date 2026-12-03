@@ -81,11 +81,11 @@ export function clickCell(
 
 export type CheckoutPayment = { amount: number; fee: number; net: number; currency: string };
 
-/** The periods on screen: the checkout payment, then what has been saved. `upTo` limits them for a replay. */
-export function timeline(checkout: CheckoutPayment, saved: RunMonth[], upTo = MONTHS): RunMonth[] {
+/** The periods on screen: the checkout payment, then what has been saved. */
+export function timeline(checkout: CheckoutPayment, saved: RunMonth[]): RunMonth[] {
   const { amount, fee, net, currency } = checkout;
   const first = saved.find((m) => m.month === 0) ?? { month: 0, status: "paid", amount, fee, net, currency, attempts: 1 };
-  return [first, ...saved.filter((m) => m.month > 0 && m.month < upTo)];
+  return [first, ...saved.filter((m) => m.month > 0)];
 }
 
 export function totalsOf(months: RunMonth[]): { charged: number; fees: number; keep: number } {
@@ -96,8 +96,8 @@ export function totalsOf(months: RunMonth[]): { charged: number; fees: number; k
 }
 
 /** One customer's periods on screen. Only the first one has a checkout payment before anything is played. */
-export function laneTimeline(checkout: CheckoutPayment, lane: number, saved: RunMonth[], upTo = MONTHS): RunMonth[] {
-  return lane === 0 ? timeline(checkout, saved, upTo) : saved.filter((m) => m.month < upTo);
+export function laneTimeline(checkout: CheckoutPayment, lane: number, saved: RunMonth[]): RunMonth[] {
+  return lane === 0 ? timeline(checkout, saved) : saved;
 }
 
 export type LaneSpec = { name: string; interval: Interval; join_period: number };

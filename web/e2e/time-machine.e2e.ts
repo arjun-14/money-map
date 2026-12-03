@@ -6,7 +6,7 @@ import {
 } from "./helpers";
 
 // Real sandbox: a year is 11 real advances of every customer's test clock, so allow minutes. The rules behind
-// the screen (events, resuming, replaying) are covered by pytest and vitest; these check what only Stripe can show.
+// the screen (events, resuming) are covered by pytest and vitest; these check what only Stripe can show.
 test.setTimeout(10 * 60_000);
 
 test.beforeAll(async ({ request }) => wakeApi(request));
@@ -35,7 +35,7 @@ async function expectTotalsToMatch(page: Page, charges: Charge[]) {
 
 const dayOf = (unix: number) => new Date(unix * 1000).getUTCDate();
 
-test("a monthly first customer: nothing before paying, then 12 invoices on their day, and a replay that moves nothing", async ({ page, context }) => {
+test("a monthly first customer: nothing before paying, then 12 invoices on their day, then an offer to start afresh", async ({ page, context }) => {
   await createExampleApp(page);
   await page.goto("/time-machine");
   await expect(page.getByTestId("no-first-customer")).toContainText("Pay your first dollar first");
@@ -68,9 +68,10 @@ test("a monthly first customer: nothing before paying, then 12 invoices on their
   await page.screenshot({ path: "e2e/results/time-machine-played.png", fullPage: true });
 
   const date = await page.getByTestId("sandbox-date").textContent();
-  await page.getByRole("button", { name: "Play again" }).click();
-  await expect(page.getByTestId("sandbox-date")).not.toHaveText(date!); // replaying from the checkout day
-  await expect(page.getByTestId("sandbox-date")).toHaveText(date!, { timeout: 15_000 });
+  await page.getByRole("button", { name: "Start a fresh year" }).click();
+  await expect(page.getByRole("heading", { name: "You will need to subscribe again" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Go to subscribe" })).toHaveAttribute("href", "/pricing");
+  await expect(page.getByRole("main")).not.toContainText("What Stripe is doing");
   await page.reload();
   await expect(page.getByTestId("sandbox-date")).toHaveText(date!);
   expect(stripeYear(await sessionOf(context)).clock.frozen_time).toBe(after.clock.frozen_time);

@@ -11,7 +11,6 @@ type Props = {
   summary: string;
   selected: EventType | null;
   locked: boolean; // a year exists: nothing about it can change
-  replay: number | null;
   onCell: (month: number, blocked: string | null) => void;
   onRemove: () => void;
 };
@@ -19,7 +18,7 @@ type Props = {
 const LOCK = "M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3";
 
 /** One customer's name and twelve months. */
-export function LaneRow({ lane, customer, months, events, periods, price, summary, selected, locked, replay, onCell, onRemove }: Props) {
+export function LaneRow({ lane, customer, months, events, periods, price, summary, selected, locked, onCell, onRemove }: Props) {
   const { name, join_period: join } = customer;
   const first = lane === 0;
   const cells = cellsFor(months, join, first);
@@ -53,7 +52,7 @@ export function LaneRow({ lane, customer, months, events, periods, price, summar
                 onClick={() => onCell(month, blocked)}
                 className={`flex h-11 w-full min-w-0 items-center justify-center rounded-[10px] text-[13px] font-extrabold outline-offset-2 transition-colors focus-visible:outline-2 focus-visible:outline-accent-text ${CELL_STYLE[cell]} ${
                   def ? `border-2 ${def.style}` : ""
-                } ${replay === month + 1 ? "ring-[3px] ring-cell-ring" : ""} ${
+                } ${
                   blocked ? "cursor-not-allowed opacity-50" : open ? "cursor-pointer hover:brightness-95" : "cursor-default"
                 }`}
               >

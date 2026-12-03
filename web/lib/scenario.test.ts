@@ -59,10 +59,9 @@ describe("timeline", () => {
     expect(timeline(CHECKOUT, [])).toEqual([month(0, "paid")]);
   });
 
-  it("reveals a saved year one period at a time for a replay", () => {
+  it("shows a saved year as it is, without adding a second checkout payment", () => {
     const saved = Array.from({ length: 12 }, (_, i) => month(i, "paid"));
 
-    expect(timeline(CHECKOUT, saved, 3).map((m) => m.month)).toEqual([0, 1, 2]);
     expect(timeline(CHECKOUT, saved)).toEqual(saved);
   });
 });
@@ -211,10 +210,7 @@ describe("a customer who joins later", () => {
     expect(cellsFor([...months, month(2, "paid")], 2).slice(0, 4)).toEqual(["before", "before", "paid", "upcoming"]);
   });
 
-  it("is revealed by a replay one period at a time, while the first customer starts from checkout", () => {
-    const saved = Array.from({ length: 12 }, (_, i) => month(i, "paid"));
-
-    expect(laneTimeline(CHECKOUT, 1, saved, 2).map((m) => m.month)).toEqual([0, 1]);
+  it("starts only the first customer from checkout", () => {
     expect(laneTimeline(CHECKOUT, 1, [])).toEqual([]);
     expect(laneTimeline(CHECKOUT, 0, [])).toEqual([month(0, "paid")]);
   });

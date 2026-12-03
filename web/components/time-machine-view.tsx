@@ -6,14 +6,13 @@ import { useCallback, useEffect, useState } from "react";
 import { AddCustomerForm } from "@/components/time-machine/add-customer-form";
 import { CELL_LABEL, CELL_STYLE, EVENTS, EventIcon, LEGEND } from "@/components/time-machine/events";
 import { LaneRow } from "@/components/time-machine/lane-row";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { useApp } from "@/components/use-app";
 import { formatMoney } from "@/lib/money";
 import type { Plan } from "@/lib/plans";
 import {
   EMPTY_DRAFT,
   MAX_CUSTOMERS,
-  MONTHS,
   activeAtYearEnd,
   addCustomer,
   clickCell,
@@ -34,9 +33,9 @@ import {
   type LaneSpec,
   type Run,
 } from "@/lib/scenario";
+import { cn } from "@/lib/utils";
 
 const POLL_MS = 1500;
-const REPLAY_MS = 380; // one billing period per tick when a saved year is played again
 
 const FAILED_TO_LOAD = "Could not reach the API";
 
@@ -66,7 +65,7 @@ export function TimeMachineView() {
   const [plans, setPlans] = useState<Plan[]>([]); // what a customer added now would pay
   const [selected, setSelected] = useState<EventType | null>(null);
   const [run, setRun] = useState<Run | null>(null);
-  const [replay, setReplay] = useState<number | null>(null); // how many periods a replay has revealed
+  const [startingOver, setStartingOver] = useState(false); // showing what a fresh year takes
   const [hint, setHint] = useState<string | null>(null); // why the last click did nothing (touch screens have no hover)
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -121,12 +120,6 @@ export function TimeMachineView() {
     return () => clearTimeout(timer);
   }, [run, read]);
 
-  useEffect(() => {
-    if (replay === null) return;
-    const timer = setTimeout(() => setReplay(replay < MONTHS ? replay + 1 : null), REPLAY_MS);
-    return () => clearTimeout(timer);
-  }, [replay]);
-
   if (first === null) {
     return error ? (
       <p role="alert" className="rounded-lg bg-failure-bg px-3 py-2 text-[13px] font-semibold text-failure">{error}</p>
@@ -170,7 +163,7 @@ export function TimeMachineView() {
       }
     : draft;
   const customers: LaneSpec[] = [{ name: payer.name, interval: payer.interval, join_period: 0 }, ...year.added];
-  const shown = customers.map((_, lane) => laneTimeline(payer, lane, run?.lanes[lane]?.months ?? [], replay ?? MONTHS));
+  const shown = customers.map((_, lane) => laneTimeline(payer, lane, run?.lanes[lane]?.months ?? []));
   const totals = totalsOf(shown.flat());
   const active = activeAtYearEnd(shown);
   const steps = planSteps(customers, year.events, periods);
@@ -207,10 +200,6 @@ export function TimeMachineView() {
   async function play() {
     setError(null);
     setSelected(null);
-    if (done) {
-      setReplay(1); // what Stripe already did, shown again: the clocks stay where they are
-      return;
-    }
     setStarting(true);
     try {
       const res = await fetch("/api/time-machine/runs", {
@@ -235,13 +224,11 @@ export function TimeMachineView() {
   if (selected) banner = `Placing “${EVENTS.find((e) => e.type === selected)?.label}”. Click a month after the customer joins. Click a placed event to remove it.`;
   if (selected && hint) banner = hint;
   if (playing) banner = "Playing: Stripe settles one billing period at a time for every customer, so this takes a few minutes.";
-  else if (done) banner = "Done. Every number below comes from the invoices Stripe made. Play again shows this year once more.";
+  else if (done) banner = "Done. Every number below comes from the invoices Stripe made.";
   else if (failedRun) banner = "This year stopped part way. Its customers and events are kept, and it carries on from where Stripe is.";
 
   let playLabel = "Play the year";
   if (failedRun) playLabel = "Resume the year";
-  if (done) playLabel = "Play again";
-  if (replay !== null) playLabel = `Playing ${monthOf(periods[replay - 1])}, ${replay} of ${MONTHS}`;
   if (playing) playLabel = progressLabel(run?.status === "running" ? run.lanes[0].months.length : 0, periods);
 
   return (
@@ -258,11 +245,36 @@ export function TimeMachineView() {
               {sandboxDate(shown[0], periods)}
             </div>
           </div>
-          <Button onClick={play} disabled={playing || replay !== null} className="h-auto min-w-[150px] rounded-xl px-[18px] py-3 text-sm font-bold">
-            {playLabel}
-          </Button>
+          {done ? (
+            <Button
+              onClick={() => setStartingOver(true)}
+              aria-expanded={startingOver}
+              className="h-auto min-w-[150px] rounded-xl px-[18px] py-3 text-sm font-bold"
+            >
+              Start a fresh year
+            </Button>
+          ) : (
+            <Button onClick={play} disabled={playing} className="h-auto min-w-[150px] rounded-xl px-[18px] py-3 text-sm font-bold">
+              {playLabel}
+            </Button>
+          )}
         </div>
       </div>
+
+      {done && startingOver && (
+        <section className="rounded-card border border-border bg-card px-[22px] py-[18px]" aria-labelledby="fresh-year-title">
+          <h2 id="fresh-year-title" className="text-lg font-extrabold">You will need to subscribe again</h2>
+          <p className="mt-1.5 text-sm text-body">Subscribe again with a test card to start with a new first customer.</p>
+          <div className="mt-4 flex flex-wrap gap-2.5">
+            <Link href="/pricing" className={cn(buttonVariants(), "h-auto rounded-xl px-[18px] py-3 text-sm font-bold")}>
+              Go to subscribe
+            </Link>
+            <Button onClick={() => setStartingOver(false)} variant="outline" className="h-auto rounded-xl px-[18px] py-3 text-sm font-semibold">
+              Keep this year
+            </Button>
+          </div>
+        </section>
+      )}
 
       <div
         data-testid="banner"
@@ -332,8 +344,8 @@ export function TimeMachineView() {
             Customers <span className="font-semibold text-muted-foreground" data-testid="customer-count">· {customers.length} of {MAX_CUSTOMERS}</span>
           </h2>
           <div className="mb-1 flex gap-1 font-mono text-[10px] text-muted-foreground sm:pl-[166px] sm:pr-[36px]" data-testid="period-heads">
-            {periods.map((start, i) => (
-              <span key={start} className={`min-w-0 flex-1 text-center ${replay === i + 1 ? "font-bold text-accent-text" : ""}`}>
+            {periods.map((start) => (
+              <span key={start} className="min-w-0 flex-1 text-center">
                 {monthOf(start)}
               </span>
             ))}
@@ -350,7 +362,6 @@ export function TimeMachineView() {
               summary={summaryOf(lane)}
               selected={selected}
               locked={locked}
-              replay={replay}
               onCell={(month, blocked) => {
                 setHint(blocked);
                 if (!blocked) change((d) => ({ ...d, events: clickCell(d.events, lane, month, selected, customer) }));
@@ -444,18 +455,6 @@ export function TimeMachineView() {
           )}
         </section>
       </div>
-
-      <section className="rounded-card bg-accent-tint px-[22px] py-[18px] text-sm leading-relaxed text-accent-tint-text">
-        <span className="font-extrabold">What Stripe is doing:</span> {payer.name} paid at checkout, and that customer was
-        created on a <span className="font-mono text-[13px]">test clock</span>, so the year continues their real{" "}
-        <span className="font-mono text-[13px]">Subscription</span> with no second charge. Each new customer gets their own
-        clock, and their <span className="font-mono text-[13px]">Subscription</span> starts only when Play reaches the month they
-        join. A clock only moves forward: for a fresh year,{" "}
-        <Link href="/pricing" className="font-bold underline">
-          pay a new first dollar
-        </Link>
-        .
-      </section>
     </>
   );
 }

@@ -28,7 +28,7 @@ export async function createExampleApp(page: Page) {
 export async function playYear(page: Page, timeout = 8 * 60_000) {
   await page.getByRole("button", { name: "Play the year" }).click();
   await expect(page.getByRole("button", { name: /^(Playing|Setting up)/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Play again" })).toBeVisible({ timeout });
+  await expect(page.getByRole("button", { name: "Start a fresh year" })).toBeVisible({ timeout });
 }
 
 /** Fills in the add form under the timeline. `join` counts months from the checkout one (0). */
