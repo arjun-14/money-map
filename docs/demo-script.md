@@ -13,18 +13,35 @@ Under 5 minutes on https://money-map-two-zeta.vercel.app. Everything runs on a S
 
 ## The demo
 
-Talk **while** you click and while Stripe plays: the year alone takes about 3 and a quarter minutes, so there is no time to speak and then act.
+This is the live version. The backup video tells a longer one, with an overview on the landing page first:
+
+> Money Map shows a new founder where every dollar goes. You create a pretend software business on Stripe's sandbox, take your first payment, fast-forward a year of customers, and then follow the money. Let's build one.
+
+and a longer ending:
+
+> So that's Money Map: I created an app, took my first dollar, played a year in a few minutes, and followed every cent along the way. Now go build yours. Thanks for watching.
+
+Say those two only if you have the time.
+
+Talk **while** you click and while Stripe plays: the year alone takes 3 and a quarter to 3 and three quarter minutes, so there is no time to speak and then act. The times are the machine's; by hand you will be a little slower at paying and building, so rehearse once.
 
 | Time | Do | Say |
 | --- | --- | --- |
-| 0:00 | Landing page, **Create your app**, **Fill with an example**, **Create TaskTide in the sandbox** | This is Money Map. I pay for my own app, then fast forward a year of customers. That one click made a real Product and two Prices in Stripe: $9 a month and $90 a year. |
-| 0:20 | **Subscribe monthly**. Email, card `4242 4242 4242 4242`, `12 / 34`, `123`, name `Priya Demo`, ZIP `94107`. Untick "Save my information" | Now I am the first customer. This is real Stripe Checkout with a test card. Stripe tells the app with a webhook and sends me back. |
-| 0:50 | Success page | Of $9, Stripe keeps 56 cents and $8.44 waits in my balance. This customer lives on a test clock, a pretend "now" I can move forward. |
-| 1:05 | **Time machine**. Add Marco (Yearly, joins Mar), Lena (Monthly, May), Sam (Monthly, Jan). **Fails, then recovers** on Lena's Jul. **Leaves** on Sam's Aug | Three more customers, each joining in a different month. One pays yearly, one has a card that fails and recovers, one leaves. |
-| 1:30 | **Play the year** | Stripe moves every test clock forward one billing period at a time. It raises each invoice, charges the card and retries the declined one. (Fill the wait: a test clock holds at most three customers, so each added customer gets their own; Lena's retry is Stripe's own; the app never makes up an invoice.) |
-| 4:30 | Point at the totals | $333.00 charged, $18.03 in fees, $314.97 kept, three customers still active. |
-| 4:35 | **Where money goes**, pick March | In March the yearly payment arrives: $108 charged, and the fees taken out of it. |
-| 4:45 | **Founder metrics** | $25.50 of monthly recurring revenue from three subscribers: $9 and $9, plus Marco's $90 a year counted as $7.50 a month. |
+| 0:00 | Landing page, **Create your app**, **Fill with an example**, **Create TaskTide in the sandbox** | Say I've just built a little app called TaskTide, and nine dollars a month is my subscription fee. If you'd rather pay yearly, it's ninety. One click sets it up in Stripe, and now my app needs a customer. |
+| 0:15 | **Subscribe monthly**. Email, card `4242 4242 4242 4242`, `12 / 34`, `123`, name `Priya Demo`, ZIP `94107`. Untick "Save my information" | I'll go first. This is the real Stripe checkout, but I'm using a test card, so I'm not actually paying anything. Let's see where that payment goes. |
+| 0:30 | Success page | There's my first nine dollars. Stripe takes fifty-six cents, so I keep eight dollars and forty-four cents in my Stripe balance. That's one payment. But what does a whole year look like? |
+| 0:40 | **Time machine**. Add Marco (Yearly, joins Mar), Lena (Monthly, May), Sam (Monthly, Jan). **Fails, then recovers** on Lena's Jul. **Leaves** on Sam's Aug | To find out, I open the time machine. One customer is a bit lonely, so I'll add three more. Marco pays for the whole year up front. Lena's card is going to bounce once. And Sam leaves in August. |
+| 0:55 | **Play the year**, then point at the totals | Now the fun part. I press play, and Stripe fast-forwards the year using test clocks. Every month it sends the invoices and charges the cards, and when Lena's card bounces, it tries again. I'm not faking any of these numbers, they come straight from Stripe. A year later, I've charged three hundred and thirty-three dollars, and I've paid eighteen dollars and three cents in fees. So when did that money come in? |
+| 4:30 | **Where money goes**, pick March | This page lets me follow it month by month. Here's March, when Marco's yearly payment lands and Stripe takes its fee. One month is interesting, but I also want to know if my business is healthy. |
+| 4:40 | **Founder metrics** | That's what founder metrics tells me. I finish the year with twenty-five dollars and fifty cents in monthly recurring revenue, from three subscribers. That's Money Map. Thanks for watching. |
+
+While the year plays there is time to spare. Some things to add:
+
+- A test clock holds at most three customers, so each added customer gets their own.
+- Marco pays $90 once, in March. The months after are already covered.
+- Sam leaves after August's renewal, so nothing renews after it.
+- At the end: $333.00 charged, $18.03 in fees, $314.97 kept, three customers still active.
+- $25.50 of monthly recurring revenue is $9 and $9, plus Marco's $90 a year counted as $7.50 a month.
 
 ## If something goes wrong
 
@@ -36,6 +53,6 @@ Talk **while** you click and while Stripe plays: the year alone takes about 3 an
 
 From `web/`, with the Mac kept awake (`caffeinate -i`):
 
-- `npm run demo` runs this demo in a real browser, paced to the lines in [narration.json](../web/e2e/deployed/narration.json), and fails if it takes 5 minutes or hits an error.
-- `RECORD=1 npm run demo` then `npm run demo:video` makes `docs/media/money-map-demo.mp4`, about 90 seconds with a voice over.
+- `npm run demo` runs this live version in a real browser, paced to the lines in [narration.json](../web/e2e/deployed/narration.json), and fails if it takes 5 minutes or hits an error.
+- `npm run demo:voice` (needs `DEEPGRAM_API_KEY` in `.env`), then `RECORD=1 npm run demo`, then `npm run demo:video` makes `docs/media/money-map-demo.mp4`, about 2 minutes with a voice over.
 - `npm run walk` checks the whole journey and compares the money with Stripe.

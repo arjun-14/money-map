@@ -8,8 +8,9 @@ import { DEMO_DIR, speak } from "./voice";
 import { watch } from "./watch";
 
 // The demo in docs/demo-script.md, paced like a person telling it: each step lasts at least as long as its line in
-// narration.json, and the line is said while the clicks and Stripe are working. `RECORD=1` also films it, for
-// make-video.mjs. The money is checked against Stripe by journey.walk.ts; here the screen is checked.
+// narration.json, and the line is said while the clicks and Stripe are working. Told live it skips the overview,
+// closes in one sentence and has to fit the limit. `RECORD=1` films the full story instead, for make-video.mjs.
+// The money is checked against Stripe by journey.walk.ts; here the screen is checked.
 
 const LIMIT = 5 * 60; // PLAN_V2, slice V8
 const SIZE = { width: 1440, height: 900 };
@@ -44,6 +45,8 @@ test("the demo: pay for my own app, then fast forward a year of customers", asyn
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   const began = now();
+
+  if (record) await step("intro", async () => {}); // the overview, said on the landing page
 
   await step("create", async () => {
     await page.waitForTimeout(2500);
@@ -100,6 +103,8 @@ test("the demo: pay for my own app, then fast forward a year of customers", asyn
     await expect(page.getByTestId("stat-subscribers").getByTestId("stat-value")).toHaveText("3");
   });
 
+  await step(record ? "closing" : "closing_short", async () => {});
+
   const took = now() - began;
   console.log(`The demo took ${Math.floor(took / 60)}:${String(Math.round(took % 60)).padStart(2, "0")}`);
   await context.close(); // finishes the film
@@ -109,5 +114,5 @@ test("the demo: pay for my own app, then fast forward a year of customers", asyn
     writeFileSync(path.join(DEMO_DIR, "timeline.json"), JSON.stringify({ video, steps }, null, 2));
   }
   expect(problems, problems.join("\n")).toEqual([]);
-  expect(took, "seconds the demo took").toBeLessThan(LIMIT);
+  if (!record) expect(took, "seconds the demo took").toBeLessThan(LIMIT);
 });

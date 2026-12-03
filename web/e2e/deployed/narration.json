@@ -1,9 +1,12 @@
 {
-  "create": "This is Money Map. I pay for my own app, then fast forward a year of customers. One click fills in an example, and creating it makes a real product on a Stripe sandbox, with a nine dollar monthly plan and a ninety dollar yearly plan.",
-  "pay": "Now I am the first customer. This is real Stripe Checkout, paid with a test card, so no real money moves. Stripe takes the payment, tells the app with a webhook, and sends me back.",
-  "fee": "Nine dollars paid. Stripe keeps fifty six cents, and eight forty four waits in my balance. This customer lives on a test clock, a pretend now that I can move forward.",
-  "build": "I add three more customers, each joining in a different month. One pays yearly. One has a card that fails, then recovers. And one leaves in August.",
-  "play": "Play. Stripe moves every test clock forward one billing period at a time. It raises each invoice, charges the card, and retries the one that was declined. Nothing here is simulated by the app: these are Stripe's own invoices. At the end of the year: three hundred thirty three dollars charged, eighteen oh three in fees.",
-  "flow": "Where the money goes follows each month. In March the yearly payment arrives, and you can see the fee taken out of it.",
-  "metrics": "Founder metrics ends the year at twenty five fifty of monthly recurring revenue, from three subscribers. Every number comes from Stripe. That is one year, followed from the first dollar to the balance."
+  "intro": "Money Map shows a new founder where every dollar goes. You create a pretend software business on Stripe's sandbox, take your first payment, fast-forward a year of customers, and then follow the money. Let's build one.",
+  "create": "Say I've just built a little app called TaskTide, and nine dollars a month is my subscription fee. If you'd rather pay yearly, it's ninety. One click sets it up in Stripe, and now my app needs a customer.",
+  "pay": "I'll go first. This is the real Stripe checkout, but I'm using a test card, so I'm not actually paying anything. Let's see where that payment goes.",
+  "fee": "There's my first nine dollars. Stripe takes fifty-six cents, so I keep eight dollars and forty-four cents in my Stripe balance. That's one payment. But what does a whole year look like?",
+  "build": "To find out, I open the time machine. One customer is a bit lonely, so I'll add three more. Marco pays for the whole year up front. Lena's card is going to bounce once. And Sam leaves in August.",
+  "play": "Now the fun part. I press play, and Stripe fast-forwards the year using test clocks. Every month it sends the invoices and charges the cards, and when Lena's card bounces, it tries again. I'm not faking any of these numbers, they come straight from Stripe. A year later, I've charged three hundred and thirty-three dollars, and I've paid eighteen dollars and three cents in fees. So when did that money come in?",
+  "flow": "This page lets me follow it month by month. Here's March, when Marco's yearly payment lands and Stripe takes its fee. One month is interesting, but I also want to know if my business is healthy.",
+  "metrics": "That's what founder metrics tells me. I finish the year with twenty-five dollars and fifty cents in monthly recurring revenue, from three subscribers.",
+  "closing": "So that's Money Map: I created an app, took my first dollar, played a year in a few minutes, and followed every cent along the way. Now go build yours. Thanks for watching.",
+  "closing_short": "That's Money Map. Thanks for watching."
 }

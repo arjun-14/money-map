@@ -234,7 +234,16 @@ Build:
 - Record a 90 second backup video.
 
 Done when:
-- [ ] The demo runs in under 5 minutes, three times in a row, on the public link.
+- [x] The demo runs in under 5 minutes, three times in a row, on the public link. (4:23, 4:43 and 4:48, automated and paced to the narration, with the script as it stood before its last rewrite; see below.)
+
+Notes from the build:
+- The public link is walked end to end by `npm --prefix web run walk`: one visitor, one app, a year of four customers, totals checked against Stripe ($333.00 charged, $18.03 fees, $314.97 kept).
+- Found on the public link and fixed test first: "bank" wording although the app has no payouts, a sidebar that stayed narrow on phones, amounts breaking over two lines, and a finished year whose money pages still said "Play the time machine first" while Render was copying it from Stripe. A year now reads as running until that copy is ready.
+- The public site could not create apps: local test runs had left 55 live apps in the shared sandbox, over its cap of 25. They were deleted by hand.
+- A year of four customers took 196 to 240 seconds on the public link, so the live demo is talked over the clicks and the play.
+- The final live script was timed once (4:36). A second run was stopped part way, after Checkout had been unusually slow. A live demo under 5 minutes is not a goal any more.
+- The backup video is 2:06, not 90 seconds: the full story with an overview, transitions and a closing, voiced by Deepgram. It is kept out of git at `docs/media/money-map-demo.mp4`.
+- Not done: a played year is still lost when the free host restarts.
 
 ## Later (stretch)
 

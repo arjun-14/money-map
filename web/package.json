@@ -11,7 +11,8 @@
     "e2e": "playwright test",
     "walk": "playwright test -c playwright.deployed.config.ts journey",
     "demo": "playwright test -c playwright.deployed.config.ts demo",
-    "demo:video": "node e2e/deployed/make-video.mjs"
+    "demo:video": "node e2e/deployed/make-video.mjs",
+    "demo:voice": "node e2e/deployed/voiceover.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
