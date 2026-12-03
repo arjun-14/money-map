@@ -201,18 +201,8 @@ export function MetricsView() {
         />
       ) : (
         <>
-          <p className="-mt-2 text-[13px] text-muted-foreground" data-testid="coverage">
-            The latest time machine year: {metrics.customers} customers, read from Stripe&apos;s subscriptions and invoices.
-          </p>
-
           <div className="flex flex-wrap gap-4">
-            <div className="flex-[1_1_200px] rounded-[18px] bg-key-card p-5 text-key-card-foreground" data-testid="stat-mrr">
-              <div className="text-[13px] text-key-card-muted">MRR</div>
-              <div className="mt-1 font-mono text-[30px]" data-testid="stat-value">
-                {formatMoney(current.mrr, currency)}
-              </div>
-              <div className="mt-1 text-[13px] text-key-card-muted">{mrrChange(metrics.months, index, currency)}</div>
-            </div>
+            <Stat label="MRR" value={formatMoney(current.mrr, currency)} detail={mrrChange(metrics.months, index, currency)} testId="stat-mrr" />
             <Stat label="Active subscribers" value={String(current.active_subscribers)} detail={subscriberDetail(current)} testId="stat-subscribers" />
             <Stat label="Churn" {...churn(current)} testId="stat-churn" />
             <Stat label="Failed payments recovered" {...recovery(current)} testId="stat-recovery" />

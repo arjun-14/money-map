@@ -48,8 +48,9 @@ async function onlyThisYear(page: Page, payer: string, added: string) {
   await page.goto("/where-money-goes");
   await expect(page.getByTestId("sankey")).toBeVisible();
   await page.goto("/metrics");
-  await expect(page.getByTestId("coverage")).toContainText("2 customers");
+  await expect(page.getByTestId("mrr-chart")).toBeVisible();
   const metrics = await (await page.request.get("/api/metrics")).json();
+  expect(metrics.customers).toBe(2);
   expect((metrics.months as { charged: number }[]).reduce((sum, m) => sum + m.charged, 0)).toBe(171_00); // 19 charges of $9
   // No money screen lists customers by name, so who is in the year is read from the year itself.
   const { lanes } = await (await page.request.get("/api/time-machine/runs/latest")).json();

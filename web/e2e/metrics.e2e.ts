@@ -49,7 +49,7 @@ test("every month's MRR, subscribers, failures and collected money match Stripe'
   await page.goto("/metrics");
   await expect(page.getByTestId("mrr-chart")).toBeVisible();
   await refresh(page);
-  await expect(page.getByTestId("coverage")).toContainText(`${customers.length} customers`);
+  expect((await (await page.request.get("/api/metrics")).json()).customers).toBe(customers.length);
 
   const months = await page.getByLabel("Month").locator("option").evaluateAll((els) => els.map((e) => (e as HTMLOptionElement).value));
   expect(months.length).toBeGreaterThanOrEqual(12);
