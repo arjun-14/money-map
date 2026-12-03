@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 64 64">
+  <style>
+    .route { stroke: #4F46E5 } .start { fill: #0F172A } .coin { fill: #4F46E5 } .center { fill: #FFFFFF }
+    @media (prefers-color-scheme: dark) { .route { stroke: #A5B4FC } .start { fill: #FFFFFF } .coin { fill: #A5B4FC } .center { fill: #0B0F19 } }
+  </style>
+  <path class="route" d="M10 50 L10 16 L32 38 L54 16 L54 50" fill="none" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle class="start" cx="10" cy="50" r="6"/>
+  <circle class="coin" cx="54" cy="50" r="8"/>
+  <circle class="center" cx="54" cy="50" r="3"/>
+</svg>

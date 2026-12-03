@@ -1,50 +1,106 @@
+<div align="center">
+
+<img src="docs/logo.svg" width="80" alt="">
+
 # Money Map
 
-Learning tool and portfolio prototype. A new SaaS founder creates their own small app on a
-**Stripe sandbox**, pays its first subscription, plays a year of customers on test clocks, and
-follows every dollar from customer to balance. No real money moves. Money Map is not Stripe
-material and is not affiliated with Stripe.
+### Your SaaS's first year, in about five minutes.
 
-Plans: [PLAN.md](PLAN.md) (slices 1 to 9) and [PLAN_V2.md](PLAN_V2.md) (the current app).
+Launch an app. Get paid. Fast forward twelve months.<br>
+Then follow **every single cent** from your customer to your balance.
 
-## Run it
+## [▶ Try it live](https://money-map-two-zeta.vercel.app)
 
-1. Prerequisites: [uv](https://docs.astral.sh/uv/), Node 20+, and the
-   [Stripe CLI](https://docs.stripe.com/stripe-cli) logged in to your sandbox (`stripe login`).
-2. `cp .env.example .env`, then fill it in (sandbox keys only):
-   - `STRIPE_API_KEY`: restricted key with **Checkout Sessions, Customers, Test clocks, Subscriptions,
-     PaymentMethods, Products and Prices: write** and read on **Invoices, Charges, PaymentIntents,
-     Balance transactions, Balance transaction sources**. [.env.example](.env.example) says what needs which.
-   - `STRIPE_WEBHOOK_SECRET`: output of `stripe listen --print-secret`.
-3. `uv sync && npm --prefix web install`
-4. `make dev`, then open http://localhost:3000, create your app and pay with `4242 4242 4242 4242`.
+<sub>No sign up. No setup. Real Stripe sandbox, so no real money moves.<br>First visit may take a minute while the server wakes.</sub>
 
-Plans are read live from Stripe, so changing prices in the Dashboard shows up on `/pricing` within seconds.
+</div>
 
-To put it on the internet (Vercel for the web app, Render for the API, plus a Stripe webhook endpoint), follow [docs/deploy.md](docs/deploy.md).
+<br>
 
-## How it works
+![A full year of billing: four customers, twelve months each, with totals charged, fees and money kept](docs/screenshots/time-machine.png)
 
-1. **Create your app** makes a Product and its Prices in Stripe, tagged with an anonymous session id
-   kept in a cookie. Every API request carries it. Apps are deleted after 24 hours.
-2. **Subscribe** makes a customer on a new test clock, then a Checkout Session for them. Stripe sends
-   `checkout.session.completed` to `/webhooks/stripe`; the API verifies the signature on the raw body,
-   skips events it has already seen, and saves gross, fee and net (integer cents) from the balance
-   transaction to DuckDB.
-3. **Time machine** carries that subscription forward a year, one billing period at a time, and adds
-   up to nine more customers, each on a clock of their own.
-4. **Where the money goes and Founder metrics** read the latest year, copied from
-   Stripe into DuckDB and modelled with dbt.
+<br>
 
-## Tests
+## Why it's fun
 
-`make test` runs the Python tests (including the dbt models and their tests) and the web tests.
+Pricing pages show you what you **charge**. Money Map shows you what you **keep**, and what happens
+to it when real life shows up: a card bounces, a customer walks away, someone pays a whole year up front.
 
-`make e2e` drives a real browser against your sandbox. It needs `make dev` running; repeated runs fill the
-limit on live apps, so start it as `MAX_LIVE_APPS=200 APPS_PER_DAY=100 make dev`.
+None of it is mocked. Every invoice, fee, retry and cancellation on screen is something Stripe actually did.
 
-The public site shares the sandbox and allows 25 live apps, so after a lot of local browser runs it can answer
-"The sandbox is full" until the test apps expire.
+<br>
 
-`npm --prefix web run walk` walks one visitor's whole journey on the public link and checks the totals against
-Stripe. `WEB_URL=http://localhost:3000` walks `make dev` instead.
+## 💸 Earn your first dollar
+
+Name your app, set a price and subscribe through real Stripe Checkout with `4242 4242 4242 4242`.
+Seconds later you see the fee come out and exactly what lands in your balance.
+
+![A first payment followed step by step: $9.00 paid, $0.56 fee, $8.44 in the balance](docs/screenshots/first-payment.png)
+
+## ⏩ Bend time
+
+Build a cast of up to **10 customers**. Monthly or yearly, joining whenever you like. Make a card fail,
+let it recover, or send someone packing. Hit **Play** and watch a year of billing unfold, month by month.
+
+## 🌊 Watch the money flow
+
+See any month as a river: what came in, what Stripe took and what stayed yours. Open any step to see
+the transactions behind it.
+
+![A money flow chart for March: $108.00 charged, $4.03 in fees, $103.97 kept](docs/screenshots/where-money-goes.png)
+
+## 📈 Run it like a founder
+
+MRR, active subscribers, churn and recovered payments, all calculated from Stripe's own data.
+Gorgeous in light mode and in dark.
+
+![Founder metrics in dark mode: MRR of $25.50 and its path over the year](docs/screenshots/metrics-dark.png)
+
+<br>
+
+## Under the hood
+
+```mermaid
+flowchart LR
+    Web["Next.js"] --> API["FastAPI"]
+    API <--> Stripe["Stripe sandbox"]
+    Stripe -- "signed webhooks" --> API
+    API --> DB[("DuckDB")]
+    DB --> dbt["dbt models + tests"]
+    dbt --> API
+```
+
+- ⏱️ **Test clocks drive time.** Twelve billing periods of real renewals, declines and retries, played on demand.
+- 🔐 **Webhooks done right.** Signatures verified on the raw body, duplicate events ignored.
+- 🎯 **Exact to the cent.** Money is stored as integers, and fees come from Stripe's balance transactions.
+- 🧮 **Tested numbers.** dbt tests check that the money adds up, and an end to end browser run compares the live site against Stripe.
+- 🧹 **Self cleaning.** Every visitor gets a private app that disappears after 24 hours.
+
+**Stack:** Next.js · Tailwind · shadcn/ui · FastAPI · Stripe · DuckDB · dbt · Playwright · Vercel · Render
+
+<br>
+
+## Run it yourself
+
+You need [uv](https://docs.astral.sh/uv/), Node 20+ and the [Stripe CLI](https://docs.stripe.com/stripe-cli)
+signed in to your sandbox (`stripe login`).
+
+```bash
+cp .env.example .env                      # add your sandbox keys; the file explains each one
+uv sync && npm --prefix web install
+make dev                                  # open http://localhost:3000
+```
+
+| Command | What it does |
+| --- | --- |
+| `make test` | Python, dbt and web tests |
+| `make e2e` | Real browser tests against your sandbox, with `make dev` running |
+| `npm --prefix web run walk` | Walks the live site end to end and checks every total against Stripe |
+
+Ready to ship your own? Follow the [deploy guide](docs/deploy.md).
+
+---
+
+<div align="center">
+<sub>Money Map is an independent project, not affiliated with or endorsed by Stripe.</sub>
+</div>
