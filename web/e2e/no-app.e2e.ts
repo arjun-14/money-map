@@ -6,22 +6,26 @@ import { createApp, wakeApi } from "./helpers";
 
 test.beforeAll(async ({ request }) => wakeApi(request));
 
-test("the landing page has exactly one action, Create your app, for a new visitor and for one with an app", async ({ page }) => {
-  const oneAction = async () => {
-    await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("Follow every dollar");
-    await expect(page.getByRole("link", { name: "Create your app", exact: true })).toBeVisible();
-    const screen = page.locator("body > div"); // leaves out Next's dev tools button
-    await expect(screen.getByRole("link")).toHaveCount(1);
-    await expect(screen.getByRole("button")).toHaveAccessibleName("Toggle light and dark mode"); // the only other control
-  };
+test("the landing page offers a new visitor one action, and takes one with an app back to it", async ({ page }) => {
+  const screen = page.locator("body > div"); // leaves out Next's dev tools button
+  const create = page.getByRole("link", { name: "Create your app", exact: true });
 
-  await oneAction();
-  await page.getByRole("link", { name: "Create your app", exact: true }).click();
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Follow every dollar");
+  await expect(screen.getByRole("link")).toHaveCount(1);
+  await expect(screen.getByRole("button")).toHaveAccessibleName("Toggle light and dark mode"); // the only other control
+  await create.click();
   await expect(page).toHaveURL(/\/create$/);
 
   await createApp(page, { name: "Lumen", price: 7, yearly: false });
-  await oneAction();
+  await page.getByRole("link", { name: "Money Map home" }).click();
+
+  await expect(create).toHaveCount(0);
+  await expect(screen.getByRole("link")).toHaveCount(2);
+  await expect(page.getByRole("link", { name: "Create a new app" })).toHaveAttribute("href", "/create");
+  await page.getByRole("link", { name: "Back to Lumen" }).click();
+  await expect(page).toHaveURL(/\/pricing$/);
+  await expect(page.getByTestId("app-name")).toHaveText("Lumen");
 });
 
 test("Fill with an example fills the form and creates nothing", async ({ page }) => {

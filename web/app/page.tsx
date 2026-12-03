@@ -1,8 +1,38 @@
+import { cookies } from "next/headers";
 import Link from "next/link";
+import { Suspense } from "react";
 
 import { FloatingDots } from "@/components/floating-dots";
 import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { BRAND_COOKIE, sessionFromCookie } from "@/lib/create-app";
+
+const BUTTON = "rounded-xl px-7 py-[15px] text-base font-bold transition";
+const PRIMARY = `${BUTTON} bg-primary text-primary-foreground hover:brightness-110`;
+const SECONDARY = `${BUTTON} border border-border bg-card text-accent-text hover:border-primary`;
+
+/** Decided on the server from the app's cookies, so a returning visitor never sees the new visitor's button. */
+async function Actions() {
+  const jar = await cookies();
+  if (!sessionFromCookie(jar.toString())) {
+    return (
+      <Link href="/create" className={PRIMARY}>
+        Create your app
+      </Link>
+    );
+  }
+  const brand = decodeURIComponent(jar.get(BRAND_COOKIE)?.value ?? "") || "your app";
+  return (
+    <div className="flex flex-wrap justify-center gap-3">
+      <Link href="/pricing" className={SECONDARY}>
+        Back to {brand}
+      </Link>
+      <Link href="/create" className={PRIMARY}>
+        Create a new app
+      </Link>
+    </div>
+  );
+}
 
 export default function Welcome() {
   return (
@@ -29,13 +59,13 @@ export default function Welcome() {
               Create your own pretend SaaS on a real Stripe sandbox. Subscribe, fast forward a year, and see exactly
               where the money goes.
             </p>
+            <div className="mt-4">
+              {/* The fallback holds the button's space while the cookies are read. */}
+              <Suspense fallback={<span aria-hidden="true" className={`${PRIMARY} invisible`}>Create your app</span>}>
+                <Actions />
+              </Suspense>
+            </div>
           </div>
-          <Link
-            href="/create"
-            className="mt-4 rounded-xl bg-primary px-7 py-[15px] text-base font-bold text-primary-foreground transition hover:brightness-110"
-          >
-            Create your app
-          </Link>
         </div>
       </div>
     </div>

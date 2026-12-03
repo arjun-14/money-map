@@ -72,7 +72,7 @@ test("a new app, start to finish", async ({ browser }) => {
   await page.getByRole("link", { name: "Money Map home" }).click();
   await expect(page).toHaveURL(/localhost:\d+\/$/);
   await shot(page, "04-home-with-app");
-  await page.goto("/pricing");
+  await page.getByRole("link", { name: "Back to GigaChad" }).click();
   await expect.soft(page.getByText("$12.00").first()).toBeVisible();
 
   // ---- 5. Pay monthly with the test card
@@ -122,7 +122,7 @@ test("a new app, start to finish", async ({ browser }) => {
 
   // ---- 11. Build a second app, no yearly plan: nothing from the first may leak
   await page.goto("/");
-  await page.getByRole("link", { name: "Create your app", exact: true }).click();
+  await page.getByRole("link", { name: "Create a new app" }).click();
   await page.getByLabel("App name").fill("JungleBook");
   await page.getByLabel("Monthly price").fill("20");
   const box = page.getByRole("checkbox", { name: /yearly plan/ });

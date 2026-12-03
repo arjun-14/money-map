@@ -6,7 +6,7 @@ This plan hides SafePlate (its code is frozen and removed in the last slice) and
 
 ## What changes, in plain words
 
-1. **SafePlate is hidden, then removed.** The landing page has a single **Create your app** button and nothing else to choose. SafePlate's code stays frozen while the new features are built for visitor apps only, and is deleted in the final slice. The create page offers **Fill with an example** so a demo never starts from an empty form.
+1. **SafePlate is hidden, then removed.** A new visitor's landing page has a single **Create your app** button and nothing else to choose; a visitor with an app is offered the way back to it. SafePlate's code stays frozen while the new features are built for visitor apps only, and is deleted in the final slice. The create page offers **Fill with an example** so a demo never starts from an empty form.
 2. **The first customer is real and already paid.** The customer who subscribes on Your first dollar becomes the first row of the time machine. Their checkout payment is their first invoice. They are never charged twice.
 3. **The year starts on the checkout day.** If the first customer paid on Dec 14, every column of the time machine is one billing period: Dec 14, Jan 14, Feb 14 and so on.
 4. **The time machine starts with that single customer.** Visitors add and remove customers (up to 10). Each new customer picks a plan (monthly or yearly) and the period they join; they join on the same day of the month as the first customer (for example "Apr 14").
@@ -62,7 +62,7 @@ Done when:
 - [x] `make test` and the web tests pass (tests that click through SafePlate's screens are updated to use a created app).
 
 Notes from the build:
-- Everyone sees only **Create your app** on the landing page, including visitors who already have an app. They return by URL or bookmark, and creating again replaces the old app. The headline and button are centred in the window.
+- A new visitor sees only **Create your app** on the landing page. Changed 2026-12-02: a visitor who already has an app sees **Back to** and its name, with a second **Create a new app** button beside it (creating again replaces the old app). The headline and buttons are centred in the window.
 - A deleted app (24 hours) shows "Create your app first" too, with a line saying why.
 - **Fill with an example** fills in TaskTide at $9 a month, with the yearly plan ($90).
 - Browser tests: the full run passed 49 of 51. The other 2 had wrong expectations about which months show which amounts; both passed when rerun after the fix. The full suite was not repeated.
