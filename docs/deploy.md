@@ -6,7 +6,7 @@ Order matters because the pieces need each other's URLs: Render first, then Verc
 
 ## 0. Before you start
 
-1. **Give your API key two more permissions.** Stripe Dashboard (sandbox) > Developers > API keys > your `money-map-api` restricted key > edit. Set **Products: Read** and **Prices: Read** (it already has Checkout Sessions write and the payment reads). The pricing page needs these. Without them `/plans` returns a permission error.
+1. **Give your API key two more permissions.** Stripe Dashboard (sandbox) > Developers > API keys > your `money-map-api` restricted key > edit. Set **Products: Write** and **Prices: Write** (it already has Checkout Sessions write and the payment reads). Creating an app makes a Product and its Prices, cleanup archives them, and the pricing page reads them. Without these, creating an app fails with a permission error.
    Subscribing on a visitor's app also needs **Test clocks: write** and **Customers: write**: the customer is put on a test clock before Checkout. [.env.example](../.env.example) lists everything the key uses.
 2. **Optional but better: make a second restricted key for the host** (for example `money-map-api-render`) with the same permissions, so you can revoke the hosted one without touching your laptop's.
 3. **Put the code on GitHub.** Vercel and Render both deploy from a Git repo. Private is fine. (`gh repo create money-map --private --source . --push` does it in one command.)
@@ -55,7 +55,8 @@ To confirm Stripe reached the webhook: Stripe Dashboard > Developers > Webhooks 
 
 ## If something goes wrong
 
-- **Pricing page says "Plans are unavailable"**: the Render API is asleep (wait a minute and reload), `API_URL` is wrong on Vercel, or the key is missing Products/Prices read.
+- **Pricing page says "Plans are unavailable"**: the Render API is asleep (wait a minute and reload), `API_URL` is wrong on Vercel, or the key is missing Products/Prices access.
+- **"The API's Stripe key cannot create apps"**: give the key **Products: Write** and **Prices: Write**.
 - **Subscribe works but the success page can't find the payment**: check `WEB_URL` on Render, then the webhook deliveries in Stripe. The success page also re-reads from Stripe if the webhook is late, so this usually means the key lacks a read permission.
 - **Webhook deliveries show 400**: the signing secret on Render does not match that endpoint's secret.
 
