@@ -5,7 +5,7 @@ import {
 } from "../helpers";
 import { watch } from "./watch";
 
-const PAYER = "Priya Demo";
+const PAYER = "Priya";
 
 const SHOTS = "e2e/results/deployed-shots"; // outside the run's own folder, which every run empties
 const DESKTOP = { width: 1440, height: 900 };

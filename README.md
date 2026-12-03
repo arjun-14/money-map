@@ -17,7 +17,7 @@ Then follow **every single cent** from your customer to your balance.
 
 <br>
 
-![A full year of billing: four customers, twelve months each, with totals charged, fees and money kept](docs/screenshots/time-machine.png)
+![The Money Map landing page: follow every dollar from your customer to your balance](docs/screenshots/landing.png)
 
 <br>
 
@@ -41,6 +41,8 @@ Seconds later you see the fee come out and exactly what lands in your balance.
 
 Build a cast of up to **10 customers**. Monthly or yearly, joining whenever you like. Make a card fail,
 let it recover, or send someone packing. Hit **Play** and watch a year of billing unfold, month by month.
+
+![A full year of billing: four customers, twelve months each, with totals charged, fees and money kept](docs/screenshots/time-machine.png)
 
 ## 🌊 Watch the money flow
 

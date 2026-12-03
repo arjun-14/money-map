@@ -60,8 +60,8 @@ test("the demo: pay for my own app, then fast forward a year of customers", asyn
 
   await step("pay", async () => {
     await page.getByRole("button", { name: "Subscribe monthly" }).click();
-    await payWithTestCard(page, "Priya Demo");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Priya Demo just subscribed to TaskTide", { timeout: 60_000 });
+    await payWithTestCard(page, "Priya");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Priya just subscribed to TaskTide", { timeout: 60_000 });
   });
 
   await step("fee", async () => {
