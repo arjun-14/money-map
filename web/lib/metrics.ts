@@ -69,7 +69,7 @@ export function mrrChange(months: MetricsMonth[], index: number, currency: strin
 
 /** Churn is the share of month-start subscribers who left that month. Null when nobody was there to leave. */
 export function churn(m: MetricsMonth): { value: string; detail: string } {
-  if (m.subscribers_at_start === 0) return { value: "—", detail: "Nobody subscribed at the start of the month" };
+  if (m.subscribers_at_start === 0) return { value: "—", detail: "Nobody at month start" };
   const rate = (m.cancelled_subscribers / m.subscribers_at_start) * 100;
   return {
     value: `${rate.toFixed(1)}%`,
@@ -78,7 +78,7 @@ export function churn(m: MetricsMonth): { value: string; detail: string } {
 }
 
 export function recovery(m: MetricsMonth): { value: string; detail: string } {
-  if (m.failed_payments === 0) return { value: "—", detail: "No payment failed this month" };
+  if (m.failed_payments === 0) return { value: "—", detail: "No failed payments" };
   return { value: `${m.recovered_payments} of ${m.failed_payments}`, detail: "paid after Stripe retried" };
 }
 
