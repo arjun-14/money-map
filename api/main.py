@@ -68,6 +68,7 @@ def create_app(
     ingest_lock = threading.Lock()
     start_lock = threading.Lock()
     payment_lock = threading.Lock()  # the webhook and the success page often record the same payment at once
+    copying: set[str] = set()  # runs played to the end whose copy for the money screens is still being taken
     # Runs take minutes, so they play in a thread. Tests pass an executor that plays inline.
     run_executor = run_executor or (lambda job: threading.Thread(target=job, daemon=True).start())
 
@@ -189,14 +190,18 @@ def create_app(
         first, payment = found
         return {**payment, "periods": periods_of(first)}
 
-    def play_then_refresh(play, session: str) -> None:
+    def play_then_refresh(play, run_id: str, session: str) -> None:
+        copying.add(run_id)
+
         def job() -> None:
-            play()
-            # The ledger screens read a copy of Stripe's data. Take a fresh copy now, or they show the year half played.
             try:
+                play()
+                # The ledger screens read a copy of Stripe's data. Take a fresh copy now, or they show the year half played.
                 refresh_flow(session)
             except Exception as e:
                 print(f"Could not refresh after a run: {e}. Use POST /ingest to try again.")
+            finally:
+                copying.discard(run_id)
 
         run_executor(job)
 
@@ -251,7 +256,7 @@ def create_app(
                 run_id = new_run_id()
                 runs.create(run_id, {"lanes": [l.model_dump() for l in lanes]}, session, first.customer_id)
         scenario = runs.scenario_of(run_id)
-        play_then_refresh(lambda: play_first_year(stripe, runs, run_id, scenario, first), session)
+        play_then_refresh(lambda: play_first_year(stripe, runs, run_id, scenario, first), run_id, session)
         return {"run_id": run_id}
 
     @app.post("/time-machine/runs")
@@ -265,7 +270,10 @@ def create_app(
             return None
         if runs.first_customer_of(run_id) != first.customer_id:
             return None
-        return {**runs.get(run_id), "periods": periods_of(first)}
+        run = runs.get(run_id)
+        if run["status"] == "done" and run_id in copying:
+            run["status"] = "running"  # "done" tells the visitor the other screens are ready to open
+        return {**run, "periods": periods_of(first)}
 
     @app.get("/time-machine/runs/latest")
     def latest_run(session: str = Depends(current_session)):

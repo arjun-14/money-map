@@ -1,6 +1,6 @@
 """Where the money goes and Founder metrics read one year only: the latest one, once finished."""
 
-from api.flow import ModelsFailed
+from api.flow import ModelsFailed, build_models
 from tests.flow_data import charge
 from tests.test_apps import A
 from tests.test_apps_scoping import as_visitor
@@ -141,3 +141,20 @@ def test_after_two_years_metrics_show_only_the_second(api, stripe_fake):
     assert metrics["customers"] == 2
     assert sum(m["charged"] for m in metrics["months"]) == 12 * 900 + 7 * 900  # Bravo joins in period 5
     assert customers_read(api, A) == ["Bravo", "Priya"]
+
+
+def test_a_year_reads_as_running_until_the_money_pages_can_show_it(api, stripe_fake, monkeypatch):
+    """Copying Stripe takes a while on a small host. "Done" has to mean the other pages are ready."""
+    seen = []
+
+    def slow_build(path):
+        seen.append((latest(api).json()["status"], shown(api)))
+        build_models(path)
+
+    paid(api, stripe_fake)
+    monkeypatch.setattr("api.main.build_models", slow_build)
+
+    play(api)  # ends "done"
+
+    assert seen == [("running", NOTHING)]
+    assert shown(api) != NOTHING
