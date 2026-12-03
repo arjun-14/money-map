@@ -44,6 +44,7 @@
   --band-net: #c7d2fe; /* money-flow bands: the soft colour of each part */
   --band-fee: #fed7aa;
   --radius: 1.25rem;
+  --float-dot: #a5b4fc; /* background decoration */
 }
 
 .dark {
@@ -85,6 +86,7 @@
   --cell-before: #2f3a52;
   --band-net: #2f3470;
   --band-fee: #5a3314;
+  --float-dot: #4a52a8;
 }
 
 @theme inline {
@@ -157,6 +159,22 @@
     &:hover {
       transform: none;
     }
+  }
+}
+
+/* The drifting dots behind the Welcome screen. */
+@utility floating-dot {
+  background: var(--float-dot);
+  opacity: 0.22;
+  animation: float-dot ease-in-out infinite alternate;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes float-dot {
+  to {
+    transform: translate(var(--float-x), var(--float-y));
   }
 }
 
