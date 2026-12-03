@@ -47,18 +47,6 @@ def test_a_malformed_session_is_refused(client):
     assert get_as(client, "not-a-session", "/plans").status_code == 400
 
 
-def test_a_visitors_plans_remember_the_prices_the_app_began_with(client):
-    create(client, A, name="TaskTide", month=1200)
-    client.cookies.set("mm_session", A)
-    client.post("/prices", json={"month": 1500, "year": 15000})
-    client.cookies.clear()
-
-    plans = get_as(client, A, "/plans").json()
-
-    assert {p["interval"]: p["amount"] for p in plans["plans"]} == {"month": 1500, "year": 15000}
-    assert plans["original"] == {"month": 1200, "year": 12000}
-
-
 def test_a_key_without_products_write_gets_a_clear_message_not_a_crash(client, stripe_fake):
     import stripe
 

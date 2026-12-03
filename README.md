@@ -33,7 +33,7 @@ To put it on the internet (Vercel for the web app, Render for the API, plus a St
    transaction to DuckDB.
 3. **Time machine** carries that subscription forward a year, one billing period at a time, and adds
    up to nine more customers, each on a clock of their own.
-4. **Where the money goes, Founder metrics and Pricing playground** read the latest year, copied from
+4. **Where the money goes and Founder metrics** read the latest year, copied from
    Stripe into DuckDB and modelled with dbt.
 
 ## Tests

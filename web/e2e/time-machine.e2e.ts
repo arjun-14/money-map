@@ -259,7 +259,7 @@ test("two browsers building different years never see each other's customers", a
 
   await Promise.all(built.map(({ page }) => playYear(page, 9 * 60_000)));
 
-  for (const [i, { owner, added, join, context, page }] of built.entries()) {
+  for (const [i, { added, join, context, page }] of built.entries()) {
     const other = built[1 - i];
     await page.reload();
     await expect(page.getByTestId("lane-row")).toHaveCount(2);
@@ -270,8 +270,8 @@ test("two browsers building different years never see each other's customers", a
     expect(theirs.invoices).toHaveLength(12 - join); // from the month they joined, the checkout one included
     expect(theirs.invoices.every((invoice) => invoice.status === "paid")).toBe(true);
     expect((await page.request.post("/api/ingest", { timeout: 120_000 })).ok()).toBe(true);
-    const { customers } = await (await page.request.get("/api/playground")).json();
-    expect(customers.map((c: { name: string }) => c.name).sort()).toEqual([added, owner].sort());
+    const metrics = await (await page.request.get("/api/metrics")).json();
+    expect(metrics.customers).toBe(2); // their own two, nobody from the other browser
   }
   await Promise.all(built.map(({ context }) => context.close()));
 });

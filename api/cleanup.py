@@ -7,7 +7,7 @@ SESSION_TABLES = ("payments", "visitor_customers", "first_customers", "copied_ye
 # What dbt built from the raw rows. Deleting the raw rows alone leaves these stale until the next build,
 # so a visitor who replaced their app would still see the old app's money on every screen.
 MART_TABLES = (
-    "fct_flow_transactions", "fct_metrics_monthly", "fct_period_flow", "fct_playground_customers",
+    "fct_flow_transactions", "fct_metrics_monthly", "fct_period_flow",
     "fct_subscription_months",
 )
 RAW_TABLES = ("raw_balance_transactions", "raw_subscriptions", "raw_invoices", "raw_invoice_lines")

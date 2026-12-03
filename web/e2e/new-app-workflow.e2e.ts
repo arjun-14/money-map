@@ -4,7 +4,7 @@ import { firstClocksOf, payWithTestCard, playYear, sessionOf } from "./helpers";
 
 // One visitor's whole journey on their own app, in a real browser against the real sandbox:
 // welcome -> create -> pricing -> pay -> success -> home -> time machine -> metrics ->
-// where money goes -> playground -> build a second app (no yearly) and check nothing leaks from the first.
+// where money goes -> build a second app (no yearly) and check nothing leaks from the first.
 // Soft assertions: one run reports every problem it finds, not just the first.
 
 const SHOTS = process.env.SHOTS ?? "e2e/results/shots";
@@ -115,12 +115,7 @@ test("a new app, start to finish", async ({ browser }) => {
   await expect(page.getByTestId("headline")).toContainText("charged", { timeout: 120_000 });
   await shot(page, "10-where-money-goes");
 
-  // ---- 10. Playground
-  await page.getByRole("link", { name: "Pricing playground" }).click();
-  await expect.soft(page.getByTestId("headline")).toContainText("What if GigaChad cost");
-  await shot(page, "11-playground");
-
-  // ---- 11. Build a second app, no yearly plan: nothing from the first may leak
+  // ---- 10. Build a second app, no yearly plan: nothing from the first may leak
   await page.goto("/");
   await page.getByRole("link", { name: "Create a new app" }).click();
   await page.getByLabel("App name").fill("JungleBook");
@@ -153,7 +148,7 @@ test("a new app, start to finish", async ({ browser }) => {
   // The server's own HTML (what is on screen before any script runs) must already name the right app and
   // never mention the first app, on every screen.
   const cookie2 = (await context.cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
-  for (const path of ["/pricing", "/time-machine", "/where-money-goes", "/metrics", "/playground"]) {
+  for (const path of ["/pricing", "/time-machine", "/where-money-goes", "/metrics"]) {
     const full = await (await page.request.get(path, { headers: { cookie: cookie2 } })).text();
     const html = full.replace(/<script[\s\S]*?<\/script>/g, ""); // what a person could read; scripts hold framework code
     expect.soft(html, `${path}: server HTML has the app name`).toContain("JungleBook");
@@ -173,13 +168,8 @@ test("a new app, start to finish", async ({ browser }) => {
   await expect.soft(page.getByTestId("no-flow")).toContainText("Play the time machine first");
   await expect.soft(body).not.toContainText("GigaChad");
   await expect.soft(body).not.toContainText("$9 payment");
-  await page.goto("/playground");
-  await expect.soft(page.getByTestId("headline")).toContainText("What if JungleBook cost");
-  await shot(page, "16-second-app-playground");
-  await expect.soft(page.getByTestId("no-customers")).toContainText("Play the time machine first");
-  await expect.soft(body).not.toContainText("GigaChad");
 
-  // ---- 12. Dark mode on a few screens
+  // ---- 11. Dark mode on a few screens
   await page.goto("/pricing");
   await page.getByRole("button", { name: /dark|theme|mode/i }).first().click();
   await shot(page, "17-dark-pricing");

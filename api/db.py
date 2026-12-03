@@ -54,8 +54,8 @@ def connect(path: str) -> duckdb.DuckDBPyConnection:
 
 
 def _remove_what_no_visitor_owns(con) -> None:
-    """Older databases also held a built-in demo, whose rows name no session, and tables for bank payouts.
-    No screen reads either, and dbt's tests would still run over the rows."""
+    """Older databases also held a built-in demo, whose rows name no session, tables for bank payouts and the
+    pricing playground's mart. No screen reads any of them, and dbt's tests would still run over the rows."""
     for table in ("run_months", "run_lanes"):  # these know their run, not their visitor
         con.execute(f"DELETE FROM {table} WHERE run_id IN (SELECT run_id FROM runs WHERE coalesce(session, '') = '')")
     built = {
@@ -66,7 +66,7 @@ def _remove_what_no_visitor_owns(con) -> None:
     for table in ("payments", "runs", *RAW_TABLES, *(t for t in MART_TABLES if t in built)):
         con.execute(f"DELETE FROM {table} WHERE coalesce(session, '') = ''")
     con.execute("DROP VIEW IF EXISTS stg_payouts")
-    for table in ("fct_flow_payouts", "raw_payouts"):
+    for table in ("fct_flow_payouts", "fct_playground_customers", "raw_payouts"):
         con.execute(f"DROP TABLE IF EXISTS {table}")
 
 RUN_SCHEMA = """

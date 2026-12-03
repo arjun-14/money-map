@@ -16,7 +16,6 @@ from api.limits import Limiter
 from api.flow import STEPS, FlowStore, build_models
 from api.ingest import Year, ingest, is_copied, save_copied_year
 from api.metrics import MetricsStore
-from api.playground import PlaygroundStore
 from api.runs import MONTHS, Lane, RunStore, Scenario, new_run_id, period_start, play_first_year
 from api.gateway import NoApp, PaymentNotFound
 
@@ -48,22 +47,14 @@ class CheckoutRequest(BaseModel):
     price_id: str
 
 
-class PricesRequest(BaseModel):
-    """What the playground sliders can reach: whole dollars, $5 to $20 a month and $50 to $200 a year."""
-
-    month: StrictInt = Field(ge=500, le=2000, multiple_of=100)
-    year: StrictInt = Field(ge=5000, le=20000, multiple_of=100)
-
-
 def create_app(
     stripe, db_path: str, webhook_secret: str, web_url: str, run_executor=None,
-    price_changes_per_hour: int = 10, now=time.time, apps_per_day: int = 3, runs_per_hour: int = 3,
+    now=time.time, apps_per_day: int = 3, runs_per_hour: int = 3,
     max_live_apps: int = 25, cleanup_token: str | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Money Map API")
     # What one visitor may create, counted per visitor.
     app_limit = Limiter(apps_per_day, 24 * 3600, now)
-    price_limit = Limiter(price_changes_per_hour, 3600, now)
     run_limit = Limiter(runs_per_hour, 3600, now)
     checkout_limit = Limiter(20, 3600, now)  # each visitor checkout makes a clock and a customer in Stripe
     web_url = web_url.rstrip("/")  # a URL pasted into a dashboard often ends in "/"
@@ -74,7 +65,6 @@ def create_app(
     first_customers = FirstCustomerStore(con)
     flow = FlowStore(con)
     metrics = MetricsStore(con)
-    playground = PlaygroundStore(con)
     ingest_lock = threading.Lock()
     start_lock = threading.Lock()
     payment_lock = threading.Lock()  # the webhook and the success page often record the same payment at once
@@ -129,7 +119,7 @@ def create_app(
                 "description": catalog.product_description,
             },
             "plans": [asdict(p) for p in ordered],
-            "original": stripe.original_prices(session),  # what the playground's "restore" goes back to
+            "original": stripe.original_prices(session),  # what the app was created with
         }
 
     @app.post("/apps")
@@ -170,37 +160,6 @@ def create_app(
             if removed:
                 build_models(db_path)  # so no stale numbers outlive the rows they were built from
         return {"removed": len(removed)}
-
-    def has_app(session: str) -> bool:
-        return session in {a.session for a in stripe.list_visitor_apps()}
-
-    def set_prices(month: int, year: int, session: str):
-        if not has_app(session):
-            raise HTTPException(status_code=404, detail="You have not created an app yet.")
-        try:
-            return stripe.set_prices(month=month, year=year, session=session)
-        except stripe_lib.PermissionError:
-            raise HTTPException(
-                status_code=502,
-                detail="The API's Stripe key cannot change prices. Give it Prices (write) in the Stripe Dashboard.",
-            )
-
-    @app.post("/prices")
-    def change_prices(body: PricesRequest, session: str = Depends(current_session)):
-        """Make these the live plans: Stripe makes a new Price and archives the old one. Anyone can press it, so it is limited."""
-        if not price_limit.hit(session):
-            raise HTTPException(status_code=429, detail="Too many price changes this hour. Try again later.")
-        return {"plans": [asdict(p) for p in set_prices(body.month, body.year, session).plans]}
-
-    @app.post("/prices/restore")
-    def restore_prices(session: str = Depends(current_session)):
-        """Back to the prices the visitor's app began with. Never limited: it only switches an archived price
-        back on."""
-        if not has_app(session):
-            raise HTTPException(status_code=404, detail="You have not created an app yet.")
-        original = stripe.original_prices(session)
-        year = original["year"] or original["month"] * 10
-        return {"plans": [asdict(p) for p in set_prices(original["month"], year, session).plans]}
 
     def paid_first(session: str) -> tuple[FirstCustomer, dict] | None:
         """The visitor's first customer with their real checkout invoice, as it was saved when they paid.
@@ -400,11 +359,6 @@ def create_app(
     def founder_metrics(session: str = Depends(screen_session)):
         """Month by month for the latest time machine run, oldest first. Empty until a year has been played."""
         return metrics.read(session)
-
-    @app.get("/playground")
-    def pricing_playground(session: str = Depends(screen_session)):
-        """The latest year's customers with their real charges. Empty until a year has been played."""
-        return playground.read(session)
 
     @app.post("/webhooks/stripe")
     async def stripe_webhook(request: Request):

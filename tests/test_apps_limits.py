@@ -57,43 +57,6 @@ def test_the_sandbox_has_room_for_only_so_many_apps_at_once(limited):
     assert create(client, A, name="One again").status_code == 200  # replacing your own app takes no new room
 
 
-def test_each_visitor_has_their_own_price_change_allowance(limited):
-    client = limited(price_changes_per_hour=2)
-    create(client, A, name="TaskTide")
-    create(client, B, name="Lumen")
-
-    def change(session, month):
-        return as_visitor(client, session, "post", "/prices", json={"month": month, "year": month * 10})
-
-    assert change(A, 1000).status_code == 200
-    assert change(A, 1100).status_code == 200
-    assert change(A, 1200).status_code == 429
-    assert change(B, 1000).status_code == 200  # B has not used any
-
-
-def test_a_visitors_price_change_touches_only_their_app(limited):
-    client = limited()
-    create(client, A, name="TaskTide", month=1200)
-    create(client, B, name="Lumen", month=700)
-
-    as_visitor(client, A, "post", "/prices", json={"month": 1500, "year": 15000})
-
-    prices = lambda s: {p["interval"]: p["amount"] for p in as_visitor(client, s, "get", "/plans").json()["plans"]}
-    assert prices(A) == {"month": 1500, "year": 15000}
-    assert prices(B) == {"month": 700, "year": 7000}
-
-
-def test_restore_brings_back_the_prices_the_app_was_created_with(limited):
-    client = limited(price_changes_per_hour=1)
-    create(client, A, name="TaskTide", month=1200)
-    as_visitor(client, A, "post", "/prices", json={"month": 1500, "year": 15000})
-
-    response = as_visitor(client, A, "post", "/prices/restore")
-
-    assert response.status_code == 200
-    assert {p["interval"]: p["amount"] for p in response.json()["plans"]} == {"month": 1200, "year": 12000}
-
-
 def test_a_visitor_can_only_play_a_few_years_an_hour(limited, stripe_fake):
     client = limited(runs_per_hour=2)
     create(client, A, name="TaskTide")

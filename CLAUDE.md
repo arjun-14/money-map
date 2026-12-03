@@ -24,7 +24,7 @@ Learning tool and portfolio prototype. A new SaaS founder creates their own app 
 - Original branding for Money Map: no Stripe logo, colors or wordmark. Never present it as official Stripe material.
 
 ## Design reference
-`design/` holds the approved mockups, one file per screen (Welcome, Paper = Your first dollar, PaperDark, TimeMachine, MoneyFlow, Metrics, Playground, CreateApp, Logos). They are written in a design canvas format: read them for exact layout, spacing, colors, copy and numbers, then rebuild each screen as real Next.js + Tailwind + shadcn/ui components. Do not copy their `<x-dc>`, `support.js` or `DCLogic` code into the app. Each slice builds only the screens it needs; where a mockup and this file disagree, ask. Some mockups show a built-in demo app, refunds or payouts that the app no longer has.
+`design/` holds the approved mockups, one file per screen (Welcome, Paper = Your first dollar, PaperDark, TimeMachine, MoneyFlow, Metrics, CreateApp, Logos). They are written in a design canvas format: read them for exact layout, spacing, colors, copy and numbers, then rebuild each screen as real Next.js + Tailwind + shadcn/ui components. Do not copy their `<x-dc>`, `support.js` or `DCLogic` code into the app. Each slice builds only the screens it needs; where a mockup and this file disagree, ask. Some mockups show a built-in demo app, refunds, payouts or a pricing playground that the app no longer has (`Playground.dc.html` is history only).
 
 ## Visual style ("Paper", chosen from mockups)
 Calm, light fintech look inspired by Wise and Mercury. Match it on every screen.

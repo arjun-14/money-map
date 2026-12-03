@@ -1,4 +1,4 @@
-"""Where the money goes, metrics and playground for a visitor's own app, with nobody else's data in them."""
+"""Where the money goes and metrics for a visitor's own app, with nobody else's data in them."""
 
 from tests.flow_data import charge
 from tests.test_apps import A, B, create
@@ -29,7 +29,7 @@ def cancelled(client, session):
     return sum(m["cancelled_subscribers"] for m in metrics(client, session)["months"])
 
 
-# Metrics and playground
+# Metrics
 
 def test_each_visitors_metrics_are_built_from_their_own_year(client, stripe_fake):
     create(client, A, name="TaskTide")
@@ -41,14 +41,6 @@ def test_each_visitors_metrics_are_built_from_their_own_year(client, stripe_fake
     assert metrics(client, B)["customers"] == 1
     assert cancelled(client, A) == 1
     assert cancelled(client, B) == 0
-
-
-def test_the_playground_lists_only_your_own_customers(client, stripe_fake):
-    create(client, A, name="TaskTide")
-    create(client, B, name="Lumen")
-    pay_and_play(client, stripe_fake, A)
-    assert as_visitor(client, B, "get", "/playground").json()["customers"] == []
-    assert len(as_visitor(client, A, "get", "/playground").json()["customers"]) == 1
 
 
 # Where the money goes: Stripe has one ledger, so each balance transaction is claimed by its customer

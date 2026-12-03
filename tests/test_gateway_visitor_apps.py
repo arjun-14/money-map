@@ -135,13 +135,3 @@ def test_an_app_without_a_yearly_plan_remembers_that_too():
     gateway.create_app(A, "TaskTide", 1200, yearly=False)
 
     assert gateway.original_prices(A) == {"month": 1200, "year": None}
-
-
-def test_a_visitors_price_change_uses_their_product_and_tags_the_new_price():
-    client = Stripe([product("prod_a", A, month="1200", year="12000"), product("prod_b", B)],
-                    prices=[price("price_a_m", "prod_a", "month", 1200), price("price_a_y", "prod_a", "year", 12000)])
-
-    StripeGateway(client=client).set_prices(month=1500, year=15000, session=A)
-
-    created = [w for w in client.writes if w[0] == "price"]
-    assert [(w[1], w[2]) for w in created] == [({"session": A, "app": "visitor"}, 1500), ({"session": A, "app": "visitor"}, 15000)]

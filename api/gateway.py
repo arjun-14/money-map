@@ -252,31 +252,9 @@ class StripeGateway:
             plans=plans,
         )
 
-    def set_prices(self, month: int, year: int, session: str) -> PlanCatalog:
-        """Make these the live monthly and yearly prices. A Price cannot be edited, so a new amount is a
-        new Price (or an archived one switched back on), and the others for that plan are archived."""
-        product = self._product(session)
-        tag = {"session": session, "app": "visitor"}
-        everything = self._client.v1.prices.list(params={"product": product.id, "limit": 100}).data
-        for interval, amount in (("month", month), ("year", year)):
-            same_plan = [p for p in everything if getattr(p, "recurring", None) and p.recurring.interval == interval]
-            wanted = next((p for p in same_plan if p.unit_amount == amount and p.currency == "usd"), None)
-            if wanted is None:
-                wanted = self._client.v1.prices.create(params={
-                    "product": product.id, "unit_amount": amount, "currency": "usd",
-                    "recurring": {"interval": interval}, "metadata": tag,
-                })
-            elif not wanted.active:
-                self._client.v1.prices.update(wanted.id, params={"active": True})
-            # Only after the new one is live, so there is never a moment with no plan to buy.
-            for other in same_plan:
-                if other.active and other.id != wanted.id:
-                    self._client.v1.prices.update(other.id, params={"active": False})
-        return self.list_plans(session)
-
     def create_app(self, session: str, name: str, month: int, yearly: bool) -> PlanCatalog:
         """A visitor's own Product with its Prices, all tagged with their session so nothing is shared.
-        The product also remembers the prices it began with, so the playground can restore them."""
+        The product also remembers the prices it began with."""
         tag = {"session": session, "app": "visitor"}
         amounts = [("month", month)] + ([("year", month * 10)] if yearly else [])
         remembered = {interval: str(amount) for interval, amount in amounts}

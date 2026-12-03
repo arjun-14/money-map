@@ -146,7 +146,7 @@ def test_paying_again_leaves_the_old_year_behind(api, stripe_fake):
     assert stripe_fake.advances[-1][0] == "clock_first_2"
 
 
-def test_founder_metrics_and_the_playground_read_the_first_customers_year(api, stripe_fake):
+def test_founder_metrics_read_the_first_customers_year(api, stripe_fake):
     paid(api, stripe_fake)
 
     start(api)
@@ -155,4 +155,3 @@ def test_founder_metrics_and_the_playground_read_the_first_customers_year(api, s
     assert metrics["customers"] == 1
     assert [m["month"] for m in metrics["months"]] == ["2026-12"] + [f"2027-{m:02}" for m in range(1, 12)]
     assert sum(m["charged"] for m in metrics["months"]) == 12 * 900
-    assert len(as_visitor(api, A, "get", "/playground").json()["customers"]) == 1

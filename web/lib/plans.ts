@@ -10,7 +10,7 @@ export type Plan = {
 export type PlanCatalog = {
   product: { name: string; description: string | null };
   plans: Plan[];
-  /** The prices the app was created with, so the playground can restore them. */
+  /** The prices the app was created with, whatever they have been changed to in Stripe since. */
   original: { month: number; year: number | null };
 };
 

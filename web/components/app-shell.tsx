@@ -14,7 +14,6 @@ const NAV = [
   { id: "time-machine", label: "Time machine", href: "/time-machine" },
   { id: "money-flow", label: "Where money goes", href: "/where-money-goes" },
   { id: "metrics", label: "Founder metrics", href: "/metrics" },
-  { id: "playground", label: "Pricing playground", href: "/playground" },
 ];
 
 /** Without an app there is nothing to show. Decided on the server, so the screen never mounts or asks for data. */

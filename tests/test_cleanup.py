@@ -99,7 +99,6 @@ def test_after_cleanup_the_visitors_screens_are_empty_not_stale(api, stripe_fake
     cleanup(api)
 
     assert as_visitor(api, A, "get", "/metrics").json() == {"currency": "usd", "customers": 0, "months": []}
-    assert as_visitor(api, A, "get", "/playground").json()["customers"] == []
     assert as_visitor(api, A, "get", "/time-machine/runs/latest").status_code == 404
 
 
@@ -157,10 +156,8 @@ def test_replacing_an_app_clears_the_old_apps_numbers_from_every_screen(api, str
     create(api, A, name="First")
     pay_and_play(api, stripe_fake, A, cancel=3)
     assert as_visitor(api, A, "get", "/metrics").json()["months"] != []
-    assert as_visitor(api, A, "get", "/playground").json()["customers"] != []
 
     create(api, A, name="Second")  # same visitor, a new app: no cleanup run, no rebuild
 
     assert as_visitor(api, A, "get", "/metrics").json()["months"] == []
-    assert as_visitor(api, A, "get", "/playground").json()["customers"] == []
     assert as_visitor(api, A, "get", "/flow/months").json() == {"months": []}

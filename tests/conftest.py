@@ -189,14 +189,6 @@ class FakeStripe:
     def original_prices(self, session: str) -> dict:
         return self.app_originals[session]
 
-    def set_prices(self, month: int, year: int, session: str) -> PlanCatalog:
-        current = self.app_catalogs[session]
-        self.app_catalogs[session] = PlanCatalog(
-            current.product_name, current.product_description,
-            [Plan(f"price_{session}_{i}_{a}", i, a, "usd") for i, a in (("month", month), ("year", year))],
-        )
-        return self.app_catalogs[session]
-
     # The time machine: one test clock per customer.
     def apply_card_fail(self, customer_id: str, subscription_id: str | None = None) -> None:
         self._set_card(customer_id, subscription_id, declines=True)

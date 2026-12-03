@@ -7,6 +7,7 @@ from tests.test_apps_scoping import as_visitor
 from tests.test_first_customer import api, pay, subscribe  # noqa: F401 - `api` is a fixture
 from tests.test_first_year import DEC_14
 from tests.test_first_year_api import first_customer, latest, paid, start, year
+from tests.test_latest_year import customers_read
 from tests.test_year_lanes import joiner
 
 
@@ -75,7 +76,7 @@ def test_nobody_can_join_yearly_when_the_app_has_no_yearly_plan(api, stripe_fake
     assert "no yearly plan" in refused.json()["detail"]
 
 
-def test_founder_metrics_and_the_playground_read_everyone_in_the_year(api, stripe_fake):
+def test_founder_metrics_read_everyone_in_the_year(api, stripe_fake):
     paid(api, stripe_fake)
 
     start(api, with_added(joiner("Marco", join=5), joiner("Lena", "year", join=3)))
@@ -83,8 +84,7 @@ def test_founder_metrics_and_the_playground_read_everyone_in_the_year(api, strip
     metrics = as_visitor(api, A, "get", "/metrics").json()
     assert metrics["customers"] == 3
     assert sum(m["charged"] for m in metrics["months"]) == 19 * 900 + 9000
-    playground = as_visitor(api, A, "get", "/playground").json()
-    assert sorted(c["name"] for c in playground["customers"]) == ["Lena", "Marco", "Priya"]
+    assert customers_read(api, A) == ["Lena", "Marco", "Priya"]
 
 
 def test_two_visitors_building_different_years_never_see_each_others_customers(api, stripe_fake):
@@ -103,5 +103,5 @@ def test_two_visitors_building_different_years_never_see_each_others_customers(a
     assert [l["name"] for l in theirs["lanes"]][1:] == ["Zed"]
     assert latest(api).json() == mine
     assert as_visitor(api, B, "get", f"/time-machine/runs/{mine['run_id']}").status_code == 404
-    names = {c["name"] for c in as_visitor(api, B, "get", "/playground").json()["customers"]}
+    names = customers_read(api, B)
     assert "Marco" not in names and "Zed" in names

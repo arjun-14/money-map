@@ -51,6 +51,14 @@ test("there is no Upgrades page, in the sidebar or at its old address", async ({
   expect((await page.goto("/upgrades"))!.status()).toBe(404);
 });
 
+test("there is no Pricing playground, in the sidebar or at its old address", async ({ page }) => {
+  await page.goto("/pricing");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await expect(nav.getByRole("link", { name: "Founder metrics" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Pricing playground" })).toHaveCount(0);
+  expect((await page.goto("/playground"))!.status()).toBe(404);
+});
+
 async function expectCreateFirst(page: Page) {
   await expect(page.getByRole("heading", { name: "Create your app first" })).toBeVisible();
   await expect(page.getByRole("main").getByRole("link", { name: "Create your app", exact: true })).toHaveAttribute("href", "/create");
@@ -64,7 +72,7 @@ test("without an app, Your first dollar asks you to create one first", async ({ 
   await expect(page.getByRole("button", { name: /Subscribe/ })).toHaveCount(0);
 });
 
-for (const path of ["/success?session_id=cs_test_x", "/time-machine", "/where-money-goes", "/metrics", "/playground"]) {
+for (const path of ["/success?session_id=cs_test_x", "/time-machine", "/where-money-goes", "/metrics"]) {
   test(`without an app, ${path.split("?")[0]} asks you to create one and reads no data`, async ({ page }) => {
     const asked: string[] = [];
     page.on("request", (r) => {

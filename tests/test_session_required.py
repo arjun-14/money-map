@@ -10,8 +10,6 @@ def refused(client, method, path, **kwargs):
 
 @pytest.mark.parametrize("method, path, body", [
     ("get", "/plans", None),
-    ("post", "/prices", {"month": 900, "year": 9000}),
-    ("post", "/prices/restore", None),
     ("post", "/checkout", {"price_id": "price_month_900"}),
 ])
 def test_the_pricing_routes_need_a_session(client, stripe_fake, method, path, body):
@@ -36,7 +34,6 @@ def test_the_time_machine_needs_a_session(client, stripe_fake, method, path, bod
     ("get", "/flow?month=2026-11"),
     ("get", "/flow/transactions?month=2026-11&step=charges"),
     ("get", "/metrics"),
-    ("get", "/playground"),
     ("post", "/apps"),
 ])
 def test_the_money_screens_and_new_apps_need_a_session(client, method, path):

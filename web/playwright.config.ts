@@ -3,7 +3,7 @@ import { defineConfig } from "@playwright/test";
 import { PLAYED_YEAR } from "./e2e/year";
 
 // These read a played year, so they share the browser the setup project leaves behind.
-const ledgerScreens = /(metrics|playground|where-money-goes)\.e2e\.ts/;
+const ledgerScreens = /(metrics|where-money-goes)\.e2e\.ts/;
 
 // Expects `make dev` (API, webhook listener, web) to be running.
 export default defineConfig({

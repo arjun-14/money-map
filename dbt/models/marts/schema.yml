@@ -16,7 +16,3 @@ models:
     columns:
       - name: month
         data_tests: [not_null]
-  - name: fct_playground_customers
-    columns:
-      - name: customer_id
-        data_tests: [unique, not_null]

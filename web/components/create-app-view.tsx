@@ -19,7 +19,7 @@ import {
   sessionFromCookie,
 } from "@/lib/create-app";
 
-const MIN_PRICE = 5; // the same bounds as the pricing playground, which the API enforces for every app
+const MIN_PRICE = 5; // the API enforces the same bounds
 const MAX_PRICE = 20;
 
 async function readError(res: Response): Promise<string> {

@@ -70,11 +70,9 @@ test("a created app runs on the other screens too", async ({ browser }) => {
   const { context, page } = await visitor(browser);
   await createApp(page, { name: "Nimbus", price: 10, yearly: true });
 
-  // Founder metrics and the playground are named for the app, and empty until a year is played.
+  // Founder metrics is named for the app, and empty until a year is played.
   await page.getByRole("link", { name: "Founder metrics" }).click();
   await expect(page.getByTestId("headline")).toHaveText("How is Nimbus doing?");
-  await page.getByRole("link", { name: "Pricing playground" }).click();
-  await expect(page.getByTestId("headline")).toContainText("What if Nimbus cost");
 
   await context.close();
 });
@@ -115,7 +113,7 @@ function chargesOfVisitor(session: string): StripeCharge[] {
     .filter((c) => c.status === "succeeded");
 }
 
-test("a created app plays a whole year, and flow, metrics and playground match Stripe to the cent", async ({ browser }) => {
+test("a created app plays a whole year, and flow and metrics match Stripe to the cent", async ({ browser }) => {
   test.setTimeout(10 * 60_000);
   const { context, page } = await visitor(browser);
   await createApp(page, { name: "Helio", price: 8, yearly: true });
@@ -143,14 +141,6 @@ test("a created app plays a whole year, and flow, metrics and playground match S
   await expect(page.getByTestId("headline")).toContainText("Helio", { timeout: 120_000 });
   await expect(page.getByTestId("stat-subscribers").getByTestId("stat-value")).toHaveText("1");
   await expect(page.getByTestId("stat-mrr").getByTestId("stat-value")).toHaveText("$8.00");
-
-  // Pricing playground: the played column is this visitor's real charges, not another app's.
-  await page.getByRole("link", { name: "Pricing playground" }).click();
-  const played = page.getByTestId("played");
-  await expect(played.getByTestId("charged")).toHaveText(usd(gross));
-  await expect(played.getByTestId("fees")).toHaveText(usd(-fees));
-  await expect(played.getByTestId("keep")).toHaveText(usd(gross - fees));
-  await expect(page.getByTestId("headline")).toContainText("What if Helio cost");
 
   // Where the money goes: this visitor's charges and fees only, month by month of the year played, one $8 payment in
   // each. Stripe's payouts belong to the whole account.

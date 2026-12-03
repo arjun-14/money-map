@@ -1,4 +1,4 @@
-"""Where the money goes, Founder metrics and the playground read one year only: the latest one, once finished."""
+"""Where the money goes and Founder metrics read one year only: the latest one, once finished."""
 
 from api.flow import ModelsFailed
 from tests.flow_data import charge
@@ -59,7 +59,15 @@ def test_after_two_years_the_ledger_shows_only_the_second(api, stripe_fake):
     assert ledger(api) == {"txn_first_new", "txn_bravo"}
 
 
-PAGES = ("/flow/months", "/metrics", "/playground")
+def customers_read(api, session) -> list[str]:
+    """Whose subscriptions were copied from Stripe for this visitor. No screen lists them by name."""
+    rows = api.app.state.con.cursor().execute(
+        "SELECT customer_name FROM raw_subscriptions WHERE session = ? ORDER BY customer_name", [session]
+    ).fetchall()
+    return [name for (name,) in rows]
+
+
+PAGES = ("/flow/months", "/metrics")
 
 
 def shown(api) -> dict:
@@ -69,7 +77,6 @@ def shown(api) -> dict:
 NOTHING = {
     "/flow/months": {"months": []},
     "/metrics": {"currency": "usd", "customers": 0, "months": []},
-    "/playground": {"currency": "usd", "customers": []},
 }
 
 
@@ -126,12 +133,11 @@ def test_a_failed_build_never_brings_the_older_year_back(api, stripe_fake, monke
     assert shown(api) == NOTHING
 
 
-def test_after_two_years_metrics_and_the_playground_show_only_the_second(api, stripe_fake):
+def test_after_two_years_metrics_show_only_the_second(api, stripe_fake):
     two_years(api, stripe_fake)
 
     metrics = as_visitor(api, A, "get", "/metrics").json()
-    customers = as_visitor(api, A, "get", "/playground").json()["customers"]
 
     assert metrics["customers"] == 2
     assert sum(m["charged"] for m in metrics["months"]) == 12 * 900 + 7 * 900  # Bravo joins in period 5
-    assert [c["name"] for c in customers] == ["Bravo", "Priya"]
+    assert customers_read(api, A) == ["Bravo", "Priya"]

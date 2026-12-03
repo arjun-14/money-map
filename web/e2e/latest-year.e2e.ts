@@ -29,7 +29,7 @@ async function chargesShown(page: Page): Promise<number> {
 }
 
 async function everyPageIsEmpty(page: Page) {
-  for (const [path, id] of [["/where-money-goes", "no-flow"], ["/metrics", "no-metrics"], ["/playground", "no-customers"]]) {
+  for (const [path, id] of [["/where-money-goes", "no-flow"], ["/metrics", "no-metrics"]]) {
     await page.goto(path);
     await expect(page.getByTestId(id)).toContainText("Play the time machine first");
   }
@@ -49,12 +49,11 @@ async function onlyThisYear(page: Page, payer: string, added: string) {
   await expect(page.getByTestId("sankey")).toBeVisible();
   await page.goto("/metrics");
   await expect(page.getByTestId("coverage")).toContainText("2 customers");
-  await page.goto("/playground");
-  await expect(page.getByTestId("played")).toBeVisible();
-  await expect(page.getByTestId("played")).toContainText("$171.00"); // 19 charges of $9
-  // The screen shows totals, so who is in them is read from what it was given.
-  const { customers } = await (await page.request.get("/api/playground")).json();
-  expect((customers as { name: string }[]).map((c) => c.name).sort()).toEqual([payer, added].sort());
+  const metrics = await (await page.request.get("/api/metrics")).json();
+  expect((metrics.months as { charged: number }[]).reduce((sum, m) => sum + m.charged, 0)).toBe(171_00); // 19 charges of $9
+  // No money screen lists customers by name, so who is in the year is read from the year itself.
+  const { lanes } = await (await page.request.get("/api/time-machine/runs/latest")).json();
+  expect((lanes as { name: string }[]).map((l) => l.name).sort()).toEqual([payer, added].sort());
 }
 
 test("after a second year, every page shows only that year", async ({ page }) => {

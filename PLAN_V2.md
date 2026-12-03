@@ -11,8 +11,9 @@ This plan hides SafePlate (its code is frozen and removed in the last slice) and
 3. **The year starts on the checkout day.** If the first customer paid on Dec 14, every column of the time machine is one billing period: Dec 14, Jan 14, Feb 14 and so on.
 4. **The time machine starts with that single customer.** Visitors add and remove customers (up to 10). Each new customer picks a plan (monthly or yearly) and the period they join; they join on the same day of the month as the first customer (for example "Apr 14").
 5. **Customers can leave.** The Cancel event is renamed **Leaves**. Card fails and Fails, then recovers stay.
-6. **Every other page reads only the latest year.** Where the money goes, Founder metrics and Pricing playground show the most recent Play and nothing older.
+6. **Every other page reads only the latest year.** Where the money goes and Founder metrics show the most recent Play and nothing older.
 7. **The Upgrades page is dropped.** It added little to the story, so it goes in V6, and plan upgrades and seats are not built.
+8. **The Pricing playground is dropped.** It goes in V7b, together with changing prices from inside the app.
 
 ## Design reference
 
@@ -45,6 +46,7 @@ This plan hides SafePlate (its code is frozen and removed in the last slice) and
 | V5 | 6 | Every page reads only the latest year | Balance transactions, invoices by run | Two years played back to back: only the second shows anywhere |
 | V6 | 7 | Drop the Upgrades page | | A smaller app: first dollar, time machine and the three pages that read its year |
 | V7 | 9 | Remove SafePlate's frozen code | | No SafePlate anywhere; every test still passes |
+| V7b | 9 | Remove the Pricing playground | | A smaller app: first dollar, time machine and the two pages that read its year |
 | V8 | 10 | Polish, deploy, demo | | A clean 5 minute demo on the public link |
 
 ## Slice V1 (day 1): Hide SafePlate; one button on the landing page
@@ -204,6 +206,25 @@ Notes from the build:
 - Connecting to an older database deletes the rows no visitor owns and the payout tables.
 - `make test`: 267 Python and 122 web tests; web lint and build pass. Browser: the whole suite, 46 of 46 in 20.9 minutes, against the new code on spare ports with a copy of the local database. The ten customer year took 317 seconds.
 - For V8: the hosted API key no longer needs Payouts.
+
+## Slice V7b (day 9): Remove the Pricing playground
+
+Build:
+- Remove the Pricing playground page, its sidebar item, its API, its dbt mart and its tests.
+- Remove changing and restoring prices from inside the app (`POST /prices`, `POST /prices/restore`), which only that page used.
+- Drop `fct_playground_customers` from existing databases.
+
+Done when:
+- [x] No Pricing playground item in the sidebar; `/playground`, `/api/playground` and `/api/prices` return 404.
+- [x] An older database no longer has the playground's table.
+- [x] `make test`, web lint and web build pass.
+- [x] The affected browser specs pass against the real sandbox.
+
+Notes from the build:
+- Built test first: the API routes, the old table and the sidebar were each checked by a failing test before the removal.
+- The key still needs Prices (write): creating an app makes Prices and cleanup archives them. The prices an app began with are still remembered for the Where money goes headline.
+- `connect()` drops the table, so a running API needs a restart to pick that up.
+- `make test`: 243 Python and 113 web tests; web lint and build pass. Browser, on spare ports with a copy of the local database: `no-app`, `create-app`, `new-app-workflow`, `latest-year`, `metrics`, `where-money-goes`, 28 of 28, and the two browsers test in `time-machine`, 1 of 1. The other time machine tests and `first-payment` were not run.
 
 ## Slice V8 (day 10): Polish, deploy, demo
 
