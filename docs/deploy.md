@@ -63,3 +63,7 @@ To confirm Stripe reached the webhook: Stripe Dashboard > Developers > Webhooks 
 - **Key permissions.** The API key needs **Balance transaction sources: Read**.
 - **A restart loses the year.** The Render free plan wipes DuckDB when it restarts or sleeps. The payment can be read again from Stripe by reopening its success page, but a played year is not brought back: subscribe again and play a new one.
 - **"The sandbox is full"**: the host allows 25 live apps (`MAX_LIVE_APPS`), counted across the whole sandbox, so apps made by local browser tests count too. They are deleted after 24 hours.
+
+## Visit counts
+
+Vercel Web Analytics counts page views once it is enabled on the project (**Analytics > Enable**, then deploy). Automated browsers are never counted. To leave your own browser out, open any page with `?count=off`; `?count=on` counts it again. The choice is kept per browser and per address.
