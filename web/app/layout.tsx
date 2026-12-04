@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { DM_Mono, Manrope } from "next/font/google";
+
+import { VisitCounter } from "@/components/visit-counter";
 import "./globals.css";
 
 const manrope = Manrope({
@@ -28,7 +30,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body className="min-h-screen antialiased">{children}</body>
+      <body className="min-h-screen antialiased">
+        {children}
+        <VisitCounter />
+      </body>
     </html>
   );
 }
